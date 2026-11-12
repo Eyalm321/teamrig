@@ -75,7 +75,7 @@ import { droppedEditReasonOf } from './hook-dropped-edit.ts';
 import { handStepReasonOf } from './hook-hand-step.ts';
 import { effortWritebackOf, type EffortWritebackOutcome } from './hook-effort-writeback.ts';
 import { meetingHold } from './hook-meeting.ts';
-import { inheritedCrons, restartOrPark, restartTargetOf } from './hook-restart.ts';
+import { forkedOutsideTab, inheritedCrons, restartOrPark, restartTargetOf } from './hook-restart.ts';
 import { helperContextOf } from './hook-helper-start.ts';
 import { restrictionLine, restrictionOfEvent, restrictionStopLines } from './hook-restriction.ts';
 import { turnEndWeekReading } from './hook-turn-end-week.ts';
@@ -893,6 +893,11 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
   // hook past Claude Code's timeout is killed with every process it started.
   const looked = decided.kind === 'notice' ? await hostSessionLookup(runtime) : undefined;
   const claude = looked?.kind === 'found' ? looked.pid : undefined;
+  // A forked worker outside the tab (`forkedOutsideTab`) arms nothing and records no notice: the tab's own Stop hook
+  // gives the notice and arms the restart with the tab's process, session and transcript.
+  if (decided.kind === 'notice' && decided.restart && (await forkedOutsideTab(runtime, kit.paths, roster.ids, id, claude))) {
+    return { kind: 'none' };
+  }
   const decision =
     looked !== undefined && decided.kind === 'notice' && decided.restart && target !== undefined
       ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, { paths: kit.paths, config })
