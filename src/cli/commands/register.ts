@@ -78,7 +78,7 @@ import { rollUp, type RolledTeam, type RollUp } from '../roll-up.ts';
 import { tabCapExcessOf } from '../tab-cap.ts';
 import { tabCapWarnings } from '../tab-cap-check.ts';
 import { oversightRoleWarnings } from '../oversight-role-check.ts';
-import { splitUnowned } from '../unowned.ts';
+import { coverUnowned, splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
@@ -1290,7 +1290,8 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = await autoModeStaleWarnings(runtime, own.paths, own.config);
   const roles = oversightRoleWarnings(loaded.tree, own.team);
   const lead = own.config.roles.lead;
-  return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...holds, ...logs, ...overCap, ...stalled, ...roles], lead, decisions };
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...holds, ...logs, ...overCap, ...stalled, ...roles], own.snapshot.state.tasks.values());
+  return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 
 /**
