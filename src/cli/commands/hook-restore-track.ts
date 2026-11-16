@@ -29,7 +29,7 @@ import { hostIdOf, identityOf, recordedModesOf, transcriptsIfKept } from '../hos
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookParentSession, hookSession } from '../session-process.ts';
-import { readHookInput } from './hook-input.ts';
+import { hookScopeOf, readHookInput, type HookOrigin } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
 
@@ -70,6 +70,22 @@ function present(value: string | undefined): string | undefined {
 function envId(runtime: CliRuntime, name: string): string | undefined {
   const value = present(runtime.env[name]);
   return value !== undefined && ID_PATTERN.test(value) ? value : undefined;
+}
+
+/**
+ * The tab's team and session: `$TEAMRIG_TEAM` and `$TEAMRIG_SESSION`, which `teamrig launch` sets; else, for a tab a
+ * person opened by hand, the team and session the tab title hook finds for it (its project's team, and the session
+ * that read its inbox from this tab), so its entry names it and its login failure tells its team (#820). Neither is
+ * set unless both are found.
+ */
+async function teamSessionOf(runtime: CliRuntime, origin: HookOrigin): Promise<Pick<TrackFacts, 'team' | 'session'>> {
+  const team = envId(runtime, ENV.team);
+  const session = envId(runtime, ENV.session);
+  if (team !== undefined) {
+    return { team, session };
+  }
+  const scope = await hookScopeOf(runtime, origin).catch(() => undefined);
+  return scope === undefined ? { team: undefined, session: undefined } : { team: scope.kit.paths.team, session: scope.id };
 }
 
 /**
@@ -351,8 +367,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     // The hook's parent where the host starts hooks itself; behind a shell, found at a start only, as finding it lists
     // the machine's processes: an event naming none keeps the entry's pid.
     pid: reported.kind === 'start' ? await hookSession(runtime) : hookParentSession(runtime),
-    team: envId(runtime, ENV.team),
-    session: envId(runtime, ENV.session),
+    ...(await teamSessionOf(runtime, hook)),
     // So a restore reopens it in the host it ran in; the default host is left out, as in the session's record.
     ...(host === DEFAULT_HOST ? {} : { host }),
     // So a restore resumes it in the modes it ran in (T6048), whatever the restoring command's environment.
