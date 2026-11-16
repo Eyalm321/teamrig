@@ -1290,7 +1290,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = await autoModeStaleWarnings(runtime, own.paths, own.config);
   const roles = oversightRoleWarnings(loaded.tree, own.team);
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...holds, ...logs, ...overCap, ...stalled, ...roles], own.snapshot.state.tasks.values());
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...holds, ...logs, ...overCap, ...stalled, ...roles], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 
