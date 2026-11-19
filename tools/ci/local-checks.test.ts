@@ -78,7 +78,7 @@ describe('prePushChecks (T4344)', () => {
   it('runs the scrubs, the invisible characters, the commit checks, the typechecks, the boundaries, the provider words, the host words, the terminal words, the build, the plugin tests and the docs checks, in that order', () => {
     assert.deepEqual(
       checks.map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: vendor', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links'],
+      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: vendor', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
     );
   });
 
