@@ -1149,7 +1149,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       one's task, who, when, what it changed from and to, why, and the task's status now), usage (where
       the --range's W went, from the daily rollups, cut by session, project folder and task at once, as
       teamrig budget --usage shows each cut, with W per percent of one account's week up to 7d; --owner
-      keeps one session's rows), inbox (--session's own
+      keeps one session's rows), owner-batch (the owner's batch that holds the team's waits on the
+      owner, as teamrig decisions reads it: those not yet asked and those asked and past due, in the
+      order the lead asks them, then those held for the Improvements day, left to a dedicated
+      session's meeting or put off, each with its card, a run file by its name and pinned sha256
+      only; --owner keeps one session's; validUntil says when the batch next turns with no file
+      moved), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
