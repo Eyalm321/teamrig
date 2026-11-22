@@ -11,7 +11,8 @@ import { fileRotations } from './secret-rotation.ts';
 
 /**
  * PostToolUse on Bash, PowerShell, Read and Grep (T1369 R7): replaces each secret the tool's result holds before the
- * model and the transcript see it, by the write-time shapes, the team's own patterns and the value of a secret variable.
+ * model and the transcript see it, by the write-time shapes, the team's own patterns, the value of a secret variable
+ * and the value of a password field in a form dump.
  * A helper's calls are redacted too. Each kind found gets a rotation task (R8, see `fileRotations`), named in the line
  * for the model. A broken config keeps the defaults; outside a team's projects, or with `secretGuard.redact` off, it
  * prints nothing.

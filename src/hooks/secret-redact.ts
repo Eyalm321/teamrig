@@ -3,15 +3,16 @@ import type { JsonRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { HookEvent } from '../ports/host/index.ts';
 import { EnvAssignments } from '../secret-guard/env-assignments.ts';
+import { FormFields } from '../secret-guard/form-fields.ts';
 import { ToolOutputRedactor, type Redaction, type SecretFinder } from '../secret-guard/redactor.ts';
 import type { SecretRules } from '../secret-guard/rules.ts';
 
 /**
  * The finders and redactor shared by `hook secret-redact` and `teamrig redact-exec`, so both paths redact the exact
- * same secret shapes and variable assignments.
+ * same secret shapes, variable assignments and password-field values of form dumps.
  */
 export function secretFindersOf(rules: SecretRules): readonly SecretFinder[] {
-  return [rules.shapes, new EnvAssignments(rules.names)];
+  return [rules.shapes, new EnvAssignments(rules.names), new FormFields()];
 }
 
 export function redactorOf(rules: SecretRules): ToolOutputRedactor {
