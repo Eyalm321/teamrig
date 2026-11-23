@@ -4,7 +4,7 @@ import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { LineCommands, rereadingCommands } from './held-reread.ts';
 import { assignedName, assignmentWord, isAssignment, launch, leadingAssignments, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { Location } from './location.ts';
-import { perlCodeOf } from './perl-code.ts';
+import { PERL_RUNNERS, perlCodeOf } from './perl-code.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
 import { commandRun, searchPathOf, type FolderVariables } from './search-path.ts';
@@ -773,6 +773,10 @@ class GitInvocationFinder {
     const prose = !rereads && launched?.kind === 'program' ? recordProse(launched) : undefined;
     const perl = launched?.kind === 'program' ? perlCodeOf(launched, stdin) : undefined;
     const plainText = perl?.reading === 'none' ? perl.words : [];
+    // A command perl code starts is not read as a git command, so one that names a push asks.
+    if (perl !== undefined && perl.reading !== 'none' && PERL_RUNNERS.test(perl.code) && saysPush(perl.code)) {
+      this.doubt('its perl code runs a command that names a push, which the guard cannot read', false);
+    }
     for (const word of command.words) {
       // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
       // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
