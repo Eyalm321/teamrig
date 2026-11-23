@@ -32,6 +32,7 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['open', 'restriction'],
   // Which keys prove the owner's own acts, and how: a session that could change them could sign as the owner (T4758).
   ['owner', 'proof'],
+  ['pluginDirs'],
 ];
 
 /**
