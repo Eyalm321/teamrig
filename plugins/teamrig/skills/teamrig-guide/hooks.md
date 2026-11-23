@@ -367,8 +367,8 @@ can read it. Never route around a refusal; report it to the lead. On Windows a G
 wrappers (`su -c`, `flock`, `find -exec`, `trap`, `entr`, `systemd-run` and the like included) and git aliases (an `env -S` string and an alias value split by env's and git's own rules, a CR a plain
 space in both) and the command `teamrig queue` or `teamrig test` runs after its `--` (a word only known when it runs
 before that `--` leaves where the command starts unread, so the guard asks), but it does not see a push inside a
-script or program the command runs, `gh pr merge`,
-git extensions, or pushes run outside Claude Code. It is a guard against mistakes, not a sandbox: protect the
+script or program the command runs (a perl one-liner whose code runs a command that names a push asks),
+`gh pr merge`, git extensions, or pushes run outside Claude Code. It is a guard against mistakes, not a sandbox: protect the
 branch on your git host too. A program that runs a command where the guard cannot read it (`ssh`, `tmux`,
 `screen`, `watch`, `at`, `crontab`, `docker`/`kubectl exec`) asks when the command it is handed pushes, read as
 the shell there reads it; so does a push written into a startup file, a git hook or an alias.
