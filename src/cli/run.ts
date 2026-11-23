@@ -1154,7 +1154,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       order the lead asks them, then those held for the Improvements day, left to a dedicated
       session's meeting or put off, each with its card, a run file by its name and pinned sha256
       only; --owner keeps one session's; validUntil says when the batch next turns with no file
-      moved), inbox (--session's own
+      moved), budget
+      (the team's budget as teamrig budget judges it, as of the last stored measure: the week's use,
+      pace and forecast, today against its allowance, each work class's spend and hold, the five-hour
+      window and its warn, and every tree team's week and task counts; its parts are null with the
+      budget off; a read measures and writes nothing; validUntil says when it next goes stale by the
+      clock), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
