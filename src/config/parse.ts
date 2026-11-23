@@ -56,6 +56,7 @@ import {
   DEFAULT_IDLE,
   DEFAULT_OPEN,
   DEFAULT_OWNER_GATES,
+  DEFAULT_PLUGIN_DIRS,
   DEFAULT_SECURITY_GATES,
   DEFAULT_HOSTS,
   DEFAULT_COMMIT_GUARD,
@@ -431,6 +432,9 @@ function isFullPathLine(text: string): boolean {
   return !/[\r\n]/.test(text) && (ABSOLUTE_PATH.test(text) || isHomePath(text));
 }
 
+/** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
+const isAbsoluteFolder: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
+
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
 const isAbsoluteFile: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute file path, or one from ~/, on one line');
 
@@ -683,6 +687,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     },
     leads,
     ownerGates,
+    pluginDirs: read.stringList(raw, 'pluginDirs', '', DEFAULT_PLUGIN_DIRS, isAbsoluteFolder, CONFIG_LIMITS.pluginDirs.maxItems),
     securityGates: readSecurityGates(read, raw, ownerGates),
     hosts: readHosts(read, raw),
     ruleConflicts: read.list(
