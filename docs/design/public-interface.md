@@ -108,8 +108,10 @@ the published index's `at` for each document, when its file was built, since the
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
 the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`;
-1.20: `decisions`; 1.21 added `decisions`' `holds`); [the commands page](../commands.md) has its usage and the
-plugin's guide describes every field. What the design above left open is settled this way:
+1.20: `decisions`; 1.21 added `decisions`' `holds`; 1.22: `budget`, the numbers `teamrig budget` shows, a document of
+its own since it reads the account's usage stores and week files, and every tree register for its counts, and ages
+with the clock as `stats` does); [the commands page](../commands.md) has its usage and the plugin's guide describes
+every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
   nothing else is written there: a refusal is one line on stderr. A run answers every document asked or none. With
