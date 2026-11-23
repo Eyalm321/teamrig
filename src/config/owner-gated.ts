@@ -40,6 +40,7 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   // The mark that freezes a team moved to another machine: a session that could drop it could thaw a copy beside the
   // live one, the choice `team unmove` leaves to the owner (T6037).
   ['team', 'moved'],
+  ['pluginDirs'],
 ];
 
 /**
