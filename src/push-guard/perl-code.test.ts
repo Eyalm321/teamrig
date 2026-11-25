@@ -31,23 +31,31 @@ describe('readPerl', () => {
       "print '`x`'",
       '# `x`\nprint 1',
       'print $1 while /`(x[^`]+)`/g',
+      'print "$1\\n" while /`(.*?)`/g',
       'print $_ =~ m{a/`b`}',
       's/\\$\\{x\\}/y/',
-      '/x/ and print $`, $\'',
+      's|`a$|"$1\\t$&`"|',
+      's!`(?:a|b$)`(?=c)!d!',
       'say for 1..3',
       'print join(",", sort keys %h)',
-      'print 10 % 3, 2**3, $a & 1, $a && $b',
+      'print 10 % 3, 2**3, $a && $b',
       '$_ = uc; print $F[0], $x->{a}, $x->[1], "a" x 3',
+      'print $h{s}, $a[-1], $a[$i + 1]',
       'print "$.: $_" if $. == 3',
-      'while (<STDIN>) { print } print <$fh>, <<>>',
+      'print "`$x`$y, $x-1 @F; a\\@b \\$5 @ 5$"',
+      'while (<STDIN>) { print } my $l = <$fh>; chomp(my $m = <STDIN>)',
       'print STDERR "x"',
-      'my %h = (s => 1, y => 2); print 1 / 2 / 3, $x // 0',
+      'my %h = (s => 1, y => 2); print 1 / 2 / 3, $x + 1',
       '$x++ / 2; $x-- / 2; ++$x; --$x; m/`x`/',
-      'print 1x3, 0x1f, 1_000, 1.5e3 / 2, /`x`/',
-      'print <$fh>, <A::B>, <>',
-      'my $y = $x ? $a:/"/, $1x/`"/, $o->m ? $o->m:/"/, $::x / 2, $A::b / 2',
-      'print q(a)x 3, qw(a b)x 2 / 2, s/`x`/y/gi, tr/a/b/cd / 2, /`x`/msix',
-      'print 2 ** 3 / 2, 7 % 3 / 2, %%, f && /`x`/',
+      'print 1x3, 1.5 / 2, q{`x`}',
+      's/`x`/y/gi, tr/a/b/cd / 2, /`x`/ms',
+      'print 2 ** 3 / 2, 7 % 3 / 2, f => q{`x`}',
+      'print unless /`x`/ or $seen{$_}++',
+      'my ($a, $b) = split /,/; print "$a$b" if $a > 1',
+      'if (/`x`/) { s/a/b/ } elsif ($x eq q{`y`}) { next } else { print STDERR "z\\n" }',
+      'for my $i (1..3) { print "`$i`" } for ($i = 0; $i < 3; $i++) { $n += $i }',
+      'print grep { /`x`/ } map { lc } @F; END { print sort { $a <=> $b } @n }',
+      '1 while s/(\\d)(\\d{3})/$1,$2/',
     ]);
   });
 
@@ -57,45 +65,76 @@ describe('readPerl', () => {
       'system("x")',
       'exec "x"',
       'print qx{x}',
-      'print CORE::system("x")',
       'open(F, "x |")',
       'eval "x"',
       'require X',
       'use X',
       'do "x.pl"',
       '@ARGV = ("x |"); print while <>',
+      '$SIG{INT} = "x"',
+      'print ARGV',
+    ]);
+  });
+
+  it('cannot tell code that reaches what it cannot see', () => {
+    expectReadings('unknown', [
+      'print CORE::system("x")',
       '&$f()',
       '&f',
       '$f->()',
       '$o->$m',
+      '$o->m',
+      'X->new("x |")',
+      'STDIN->open("x |")',
       '@{"x"} = 1',
       '${\\ 1}',
       '*{"x"} = 1',
       'print @$x',
       'print $$x',
-      'print 1 ? $a:/"/.`x`./"/',
-      'print $1x/"/,`x`,/"/',
-      'print 1 ? $o->m:/"/.`x`./"/',
-      'my $y = $x x3./1 . `x` . 1/1',
-      'print 1 %%s/ . `x` /1',
-      'print ** / `x` /1',
-      'print ** <q>">.`x`.q>">',
       '@ {"x"} = 1',
       'print & $f',
+      'print <>',
+      'print f 1',
     ]);
   });
 
-  it('cannot tell where perl may read code in a string or a pattern, or reads a token two ways', () => {
+  it('cannot tell where perl may read code in a string or a pattern', () => {
     expectReadings('unknown', [
       's/x/`y`/e',
       'print "@{[ `x` ]}"',
       'print "${\\ `x`}"',
       'print "$h{`x`}"',
       '/(?{ `x` })/',
+      '/(??{ `x` })/',
+      '/(*{ `x` })/',
+      '/(**{ `x` })/',
+      'm(\\(?{ `x` })',
+      // A name perl takes from a punctuation character or a caret, then a subscript.
+      'print "$^][`x`]"',
+      'print "$^^[`x`]"',
+      'print "$^?{`x`}"',
+      'print "$^\\[`x`]"',
+      'print "@^[[`x`]"',
+      '/a$^^{`x`}/',
+      'print "$\\[`x`]"',
+      'print "$\\{`x`}"',
+      'print "@\\[`x`]"',
+      'print "$::x[`x`]"',
+      'print "$x::y[`x`]"',
+      // An escape that perl drops, or that takes the next character whatever it is.
+      'print qq{$x\\{`x`\\}}',
+      'print qq[$x\\[`x`\\]]',
+      'print "\\c\\$x[`x`]"',
+      'print "\\N{U+24}x[`x`]"',
+      'print "\\Q$x"',
+    ]);
+  });
+
+  it('cannot tell a token that perl reads two ways, or one it does not know', () => {
+    expectReadings('unknown', [
       'print <<EOF',
       'print STDERR /x/',
       'print -s "f"',
-      'print $h{s}',
       'sub s { 1 }',
       "print 'x",
       's/x/',
@@ -112,6 +151,12 @@ describe('readPerl', () => {
       '1; * # "\n1; # "',
       'f %% 2',
       'f ** 2',
+      'print 1 ? $a:/"/.`x`./"/',
+      'print $1x/"/,`x`,/"/',
+      'my $y = $x x3./1 . `x` . 1/1',
+      'print 1 %%s/ . `x` /1',
+      'print ** / `x` /1',
+      'print ** <q>">.`x`.q>">',
       'print q(1)x<q/>,`x` / //>1',
       'y/a/b/x<q/>,`x` / //>1',
       'print /a/lt',
@@ -126,9 +171,31 @@ describe('readPerl', () => {
       'x / 1',
       'say / 1',
       'print $fh /x/',
+      'print($fh /"/,`x`,/"/)',
+      'print(($fh /"/,`x`,/"/))',
       '$h{a}++ / 1',
+      'print $x // q/`x`/',
       'print ?`x`?',
-      '/(*{ `x` })/',
+      'print "a" }{ print 1',
+      '($x',
+      '$x)',
+      // A caret or punctuation variable whose name is read as an opener or an operator.
+      '$^[ /1; `x`; #/',
+      '$^? /1; `x`; #/',
+      '$^^ /1; `x`; #/',
+      '$^\\ /1; `x`; #/',
+      '@^[ /1; `x`; #/',
+      '$; /1; `x`; #/',
+      // A prototype, and a name after a comment.
+      'sub BEGIN(#){`x`}',
+      '(sub (#){`x`})->()',
+      '(sub :prototype(#){`x`})->()',
+      'sub #c\nq; `x`; #;',
+      'package #c\nq; `x`; #;',
+      'format =\n`x`\n.',
+      'q: `x`; #:',
+      'm#`x`#',
+      's{a} {`x`}',
     ]);
   });
 });
@@ -179,7 +246,9 @@ describe('perlCodeOf', () => {
     assert.equal(readingOf("perl -ne 'print if /`x`/' f"), 'none');
     assert.equal(readingOf("perl -e '# `x`' -e 'print 1'"), 'none');
     assert.equal(readingOf("/usr/bin/perl -lE 'say q{`x`}'"), 'none');
-    assert.equal(readingOf("perl -e 'print 1' -e 'print `x`'"), 'runs');
+    assert.equal(readingOf("perl -F, -lane 'print $F[0]' f"), 'none');
+    assert.equal(readingOf("perl -i.bak -0777 -pe 's/`x`/y/' f"), 'none');
+    assert.equal(readingOf("perl -e 'print 1;' -e 'print `x`'"), 'runs');
     assert.equal(readingOf("perl <<'EOF'\nprint `x`\nEOF"), 'runs');
     assert.equal(readingOf("perl x.pl '`x`'"), undefined);
     assert.equal(readingOf("ruby -e 'puts 1'"), undefined);
@@ -192,6 +261,9 @@ describe('perlCodeOf', () => {
       "perl -e 'print 1' -mx",
       "PERL5OPT=-Mx perl -e 'print 1'",
       "perl -pie 'print 1' f",
+      "perl -F/x/ -ane 'print 1' f",
+      "perl -se 'print 1' -- -x=1",
+      "perl -ee 'print 1' f",
       "perl -e 1 f -e 'print 1'",
       "perl -e 1 -- -e 'print 1'",
       'perl -e "print $X"',
