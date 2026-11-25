@@ -257,12 +257,12 @@ function servedFiveHour({ fold, forecast, warn }: FiveHourInput): ServedFiveHour
 
 function servedTeam(team: BudgetTeamInput, now: number): ServedBudgetTeam {
   const { week } = team;
-  const reset = week === null ? undefined : Date.parse(week.resetsAt);
-  const start = week === null || reset === undefined ? undefined : week.start === null ? reset - MS_PER_WEEK : Date.parse(week.start);
+  const reset = week === null ? Number.NaN : Date.parse(week.resetsAt);
+  const start = week === null || week.start === null ? reset - MS_PER_WEEK : Date.parse(week.start);
   return {
     team: team.team,
     week,
-    elapsedPct: start === undefined || reset === undefined ? null : (elapsedOf(start, reset, now) ?? null),
+    elapsedPct: Number.isFinite(reset) ? (elapsedOf(start, reset, now) ?? null) : null,
     active: team.active,
     finishedThisWeek: team.finishedThisWeek,
   };
