@@ -370,6 +370,15 @@ describe('evaluatePushes: where a push hides', () => {
       // A pattern after a file handle, and after the `x` a number runs into.
       ["perl -e 'print $x /\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
       ["perl -e 'print 1x/\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
+      // A caret name, a backslash name, a name in a prototype's place and one after a comment.
+      ["perl -e '$^[ /1; `git push origin main`; #/'", 'ask', 'doubt'],
+      ["perl -e 'print \"$^][`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -e 'print \"$\\[`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -e 'sub BEGIN(#){`git push origin main`}'", 'ask', 'doubt'],
+      ["perl -e 'package #c\nq; `git push origin main`; #;'", 'ask', 'doubt'],
+      // A file handle in a function's parentheses, and a subscript behind an escape perl drops.
+      ["perl -e 'print($x /\"/,`git push origin main`,/\"/)'", 'ask', 'doubt'],
+      ["perl -e 'print qq{$x\\{`git push origin main`\\}}'", 'ask', 'doubt'],
       // The same tokens beside backticks that stay text.
       ["perl -ne '$x++ / 2; print if m/`git push origin main`/' docs/x.md", 'allow'],
       ["perl -ne '++$n; print \"$n: $_\" if /`git push origin main`/' docs/x.md", 'allow'],
