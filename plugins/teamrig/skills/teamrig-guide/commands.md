@@ -3448,7 +3448,12 @@ each instant a UTC one. It is as of the last stored measure: `teamrig budget` re
 budget hooks after each turn, and a read measures and writes nothing, so a number can trail the command's by a turn.
 
 - `at`, and `validUntil`: the first moment after `at` a number may move with no file moving: the end of the UTC
-  day (the budget's today), the week's reset, the five-hour window's, or a forecast reaching 100%. The clock is no part of `revision`.
+  day (the budget's today), the week's reset, the five-hour window's, or a forecast reaching 100%. The clock
+  is no part of `revision`. `validUntil` leaves out the numbers that move with the clock itself, which are as of
+  `at`: `week`'s `elapsedPct`, `paceLinePct`, `gapPts`, `state` and `forecast`, `today`'s `allowancePct` and
+  `pacePct`, and each team's `elapsedPct` (and `finishedThisWeek` with no `week`). Between reads, redraw how far the
+  week is and its pace line from `start`, `reset` and `paceEnd` (a team's from its `week`), and ask again without
+  `--unless` for the rest.
 - `enabled`: `budget.enabled`. With it off, `week`, `today` and `fiveHour` are `null` and `classes` is empty.
 - `week`: `usedPct`, `start`, `reset` and `paceEnd` (where the pace line reaches the target; the hours after it are
   the reserve's), `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`, `gapPts` (the use minus the
@@ -3468,7 +3473,9 @@ budget hooks after each turn, and a read measures and writes nothing, so a numbe
   `null` with no window read.
 - `teams`: every team of the tree, the root first, each `{ "team", "week", "elapsedPct", "active",
   "finishedThisWeek" }`: `week` as `sessions` serves a team's, `elapsedPct` how far through that week `at` is, and
-  its register's tasks not done or dropped, and done since that week's start. Numbers only, never a task's text.
+  its register's tasks not done or dropped, and done since that week's start (the seven days to `at` when `week` is
+  `null`). Only the register's working set is counted: a task done this week that a compaction archived is not in
+  `finishedThisWeek`. Numbers only, never a task's text.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line

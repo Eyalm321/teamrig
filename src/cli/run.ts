@@ -925,7 +925,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       as teamrig budget judges it, as of the last stored measure: the week's use, pace and forecast, today
       against its allowance, each work class's spend and hold, the five-hour window and its warn, and
       every tree team's week and task counts; its parts are null with the budget off; a read measures and
-      writes nothing; validUntil says when it next goes stale by the clock), inbox (--session's own lines,
+      writes nothing; the pace, the allowance, the forecast and the elapsed percents are as of at, and
+      validUntil says when any other number next moves by the clock), inbox (--session's own lines,
       marking none read: the unread ones and the read ones of the last --since hours, 24 unless given),
       sessions (every session of your tree of teams: its place, hire, state and unread count; a hire's and
       a retirement's words only for your own team and the teams above it), meetings (the team's scheduled
