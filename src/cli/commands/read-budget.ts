@@ -4,12 +4,11 @@ import { readFolderFiveHour } from '../../budget/five-hour-summary.ts';
 import { OUTSIDE_ID, outsideUsageDir } from '../../budget/measure.ts';
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { peekTeamWeekOf } from '../../budget/team-week.ts';
-import { MS_PER_WEEK } from '../../core/time.ts';
+import { MS_PER_DAY, MS_PER_WEEK } from '../../core/time.ts';
 import { budgetBody, type BudgetTeamInput, type FiveHourInput } from '../../interface/index.ts';
 import { layoutPaths } from '../../register/layout.ts';
-import { dayEndOf, isActive } from '../../register/stats.ts';
+import { isActive } from '../../register/stats.ts';
 import { accountWeekOn } from '../account-teams.ts';
-import { teamZone } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { readStoredUsage, peerUsageOf } from '../stored-week.ts';
 import { teamsFolderOf, type TreeTeam } from '../tree.ts';
@@ -67,7 +66,8 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       const counted = await Promise.all(treeTeamsOf(loaded, kit.paths.team).map((team) => teamCountsOf(runtime, team, now)));
       const teams = counted.map((each) => each.team);
       const problems = counted.flatMap((each) => each.problems);
-      const dayEnd = dayEndOf(new Date(now), teamZone(config, runtime));
+      // The budget's today is the UTC day (readWeek), whatever clock the team is on.
+      const dayEnd = now - (now % MS_PER_DAY) + MS_PER_DAY;
       const off = { enabled: false, week: undefined, classes: [], held: new Set<string>(), fiveHour: undefined, teams, now, dayEnd, noTaskRow: NO_TASK_ROW };
       if (!config.budget.enabled) {
         return { body: budgetBody(off), problems };

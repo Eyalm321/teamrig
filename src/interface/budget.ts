@@ -100,7 +100,7 @@ export interface BudgetBody {
   /** When it was judged, ISO in UTC. */
   readonly at: string;
   /**
-   * The first moment after `at` an answer here may change with no file moving: the end of the team's day, the
+   * The first moment after `at` an answer here may change with no file moving: the end of the UTC day, the
    * week's reset, the five-hour window's, a forecast reaching 100%. The revision covers files and never the clock.
    */
   readonly validUntil: string;
@@ -170,7 +170,7 @@ export interface BudgetInput {
   readonly fiveHour: FiveHourInput | undefined;
   readonly teams: readonly BudgetTeamInput[];
   readonly now: number;
-  /** The end of the team's day, in ms: today's numbers start over then. */
+  /** The end of the UTC day, in ms: today's numbers start over then. */
   readonly dayEnd: number;
   /** The name `classRowsOf` gives the spend on no task, served as a null name. */
   readonly noTaskRow: string;
