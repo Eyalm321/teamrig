@@ -142,12 +142,10 @@ function servedOwnerWait({ task, team, tree }: OwnerWait, served: ServedText): S
   };
 }
 
-/** A run file by its last part, on either OS's separator, and the sha256 an audit on the task pins it at. */
+/** A run file by its last part, on either OS's separator, and the sha256 an audit on the task pins it at; null for no run, or one whose path names no file. */
 function servedRun(run: string | undefined, audits: readonly HandStepAudit[]): ServedRunFile | null {
-  if (run === undefined) {
-    return null;
-  }
-  return { file: run.split(/[\\/]+/).filter((part) => part !== '').at(-1) ?? '', sha256: auditOf(audits, run)?.sha256 ?? null };
+  const file = run?.split(/[\\/]+/).findLast((part) => part !== '');
+  return run === undefined || file === undefined ? null : { file, sha256: auditOf(audits, run)?.sha256 ?? null };
 }
 
 function servedTrigger(trigger: BatchTrigger): ServedTrigger {
