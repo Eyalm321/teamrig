@@ -121,5 +121,7 @@ describe('budgetBody', () => {
     const week = { usedPct: 10, plannedPct: 30, accountUsedPct: 57, resetsAt, start: null, at: '2026-10-15T10:55:00.000Z' };
     const [team] = budgetBody(input({ teams: [{ team: 'web', week, active: 5, finishedThisWeek: 7 }] })).teams;
     assert.deepEqual(team, { team: 'web', week, elapsedPct: 75, active: 5, finishedThisWeek: 7 });
+    const [unread] = budgetBody(input({ teams: [{ team: 'web', week: { ...week, resetsAt: 'soon' }, active: 5, finishedThisWeek: 7 }] })).teams;
+    assert.equal(unread?.elapsedPct, null, 'a reset that reads as no time says nothing of how far the week is');
   });
 });
