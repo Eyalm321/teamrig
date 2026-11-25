@@ -13,7 +13,7 @@ import { accountWeekOn } from '../account-teams.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { readStoredUsage, peerUsageOf } from '../stored-week.ts';
 import { teamsFolderOf, type TreeTeam } from '../tree.ts';
-import { folderStampsOf, foldersStampsOf, registerStampsOf } from './read-plan.ts';
+import { foldersStampsOf, registerStampsOf } from './read-plan.ts';
 import { servedWeekOf, treeTeamsOf } from './read-sessions.ts';
 import { once, stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
