@@ -836,6 +836,10 @@ too, and any session's `start` posts the lead one inbox line per warning it was 
 start; `state/unowned-notices.json` remembers which and when a start last saw each, so a warning is told again only
 after no start saw it for a day and it comes back (whether a start sees one depends on its project folder and newest
 transcript).
+A context warning an open task of the team already names prints under COVERED with that task instead, and does not go
+to the lead, so it asks for no second task: the task's title or description names the warning's config key (such as
+`contextFiles.maxClaudeMdChars`) or, for the memory index alone, its file, by its full path or as `~/...`. A done or
+dropped task covers nothing, so a warning that comes back after its fix is UNOWNED again.
 By default it prints a short form
 within 3,000 characters: each kind with its count (and its detail when every flag of it shares one), at most 5
 of its tasks as short rows, then `+N more`; the same for skill flags. `--all` prints every flag in full.
