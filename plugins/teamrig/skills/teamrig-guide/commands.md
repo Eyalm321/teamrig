@@ -1510,7 +1510,7 @@ the session that answers it gets one unwoken inbox line from `github` (a `REMIND
 is an active contributor's (a recent outside pull request author or a login in [replies.contributors]) on the faster
 [replies.activeTargetHours] clock (`REMINDED <session> (wakes)`), at its target one GH-LATE line (a `TOLD` line),
 woken as its reminder would be, and a second window later (as long as the target, at most 24 h) `teamrig check` shows
-the lead GH-LATE; at the target already when the lead answers it or its session is not on the team. A preview times
+it to the lead; at the target already when the lead answers it or its session is not on the team. A preview times
 nothing.
 Pull requests: each run also reads every open pull request of each repository, and those changed since the last
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
