@@ -156,6 +156,9 @@ class PerlReader {
         step = this.slash();
       } else if (char === '<') {
         step = this.angle(next);
+      } else if (char === ':' && next === ':') {
+        // A name in the main package, `::f` or `::` itself, which the word lists here do not cover.
+        return 'unknown';
       } else if (char === '?' && this.expect !== 'operator') {
         // Where a term comes, perls before 5.22 read `?...?` as a pattern.
         return 'unknown';
@@ -188,8 +191,10 @@ class PerlReader {
    * a term are operators. `@ARGV` counts as running: perl opens the names it holds, and a name may end in a pipe.
    */
   private sigil(sigil: string, next: string, afterWord: boolean): PerlReading | undefined {
-    if ((sigil === '%' || sigil === '&' || sigil === '*') && (this.expect === 'operator' || next === sigil)) {
-      this.index += next === sigil ? 2 : 1;
+    // `&&` is an operator anywhere; `**` and `%%` where a term comes are the glob `**` and the hash `%%`.
+    const doubled = next === sigil && sigil !== '%';
+    if ((sigil === '&' && doubled) || (sigil !== '$' && sigil !== '@' && this.expect === 'operator')) {
+      this.index += doubled ? 2 : 1;
       this.expect = 'term';
       return undefined;
     }
@@ -202,9 +207,18 @@ class PerlReader {
     if (sigil === '&' || rest.startsWith('{') || /^\$[\w{$:]/.test(rest) || (sigil === '$' && /^#[{$]/.test(rest))) {
       return 'runs';
     }
-    const name = /^(?:#?(?:\^\w|[\w:]+)|.)/s.exec(rest)?.[0] ?? '';
-    if (sigil !== '$' && /^[`'"]/.test(name)) {
-      // Only `$` takes a backtick or a quote as its name (`$``, `$'`); the reading guesses none for another sigil.
+    if (/\s/.test(next)) {
+      // A comment may stand between a sigil and its name.
+      return 'unknown';
+    }
+    const name = /^(?:#?(?:\^\w|\d+|(?:::)*[A-Za-z_]\w*(?:::\w*)*|::)|.)/s.exec(rest)?.[0] ?? '';
+    if (/^'\w/.test(rest) || (sigil !== '$' && /^[`'"]/.test(name))) {
+      // `$'x` is `$::x` by the old separator. Only `$` takes a backtick or a quote as its name (`$``, `$'`); the
+      // reading guesses none for another sigil.
+      return 'unknown';
+    }
+    if (sigil === '$' && name === '#') {
+      // `$#+` and `$#-` are the last index of `@+` and `@-`; a bare `$#` is an old variable.
       return 'unknown';
     }
     this.index = this.code.length - rest.length + name.length;
@@ -222,7 +236,7 @@ class PerlReader {
       return undefined;
     }
     if (/^[A-Za-z_]/.test(rest)) {
-      const name = /^[\w:]+/.exec(rest)?.[0] ?? '';
+      const name = /^\w+(?:::\w*)*/.exec(rest)?.[0] ?? '';
       this.index = this.code.length - rest.length + name.length;
       this.expect = 'operator';
       return this.oldSeparator() ? 'unknown' : undefined;
@@ -239,15 +253,20 @@ class PerlReader {
   private word(): PerlReading | undefined {
     const { code } = this;
     const start = this.index;
-    const word = /^[A-Za-z_]\w*(?:::\w+)*/.exec(code.slice(start))?.[0] ?? '';
+    const word = /^[A-Za-z_]\w*(?:::\w*)*/.exec(code.slice(start))?.[0] ?? '';
     this.index += word.length;
     if (this.oldSeparator()) {
       return 'unknown';
     }
     const last = word.split('::').at(-1) ?? word;
-    if (word === 'x' && this.expect === 'operator') {
+    if (/^x(?:\d|$)/.test(word) && this.expect === 'operator') {
+      // `x` repeats after a term, and the digits it runs into are a number: `$y x3./2`.
+      this.index = start + 1;
       this.expect = 'term';
       return undefined;
+    }
+    if (/^x\d/.test(word) && this.expect === 'either') {
+      return 'unknown';
     }
     this.afterWord = true;
     if (RUNNERS.has(last) || /^(?:ARGV|format)$/.test(last)) {
@@ -300,18 +319,29 @@ class PerlReader {
       }
       bodies.push(second);
     }
-    const flags = /^[A-Za-z]*/.exec(code.slice(this.index))?.[0] ?? '';
-    this.index += flags.length;
+    const flags = this.flags(word);
     if (word === 'qx') {
       return 'runs';
     }
     // With `/e` the replacement is code; `tr`, `y`, `q` and `qw` interpolate nothing.
     const interpolated = !/^(?:tr|y|q|qw)$/.test(word) && bodies.some((body) => STRING_CODE.test(unescaped(body)));
-    if ((word === 's' && flags.includes('e')) || interpolated) {
+    if (flags === undefined || (word === 's' && flags.includes('e')) || interpolated) {
       return 'unknown';
     }
     this.expect = 'operator';
     return undefined;
+  }
+
+  /**
+   * The flags after a quoted body: none after `q`, `qq` and `qw`, and only their own after `tr` and `y`, so the next
+   * letters are a word (`q(a)x 3`). Undefined for letters a pattern does not take, which perls read differently.
+   */
+  private flags(word: string): string | undefined {
+    const pattern = word === 'm' || word === 'qr' || word === 's';
+    const taken = pattern ? /^[A-Za-z]*/ : word === 'tr' || word === 'y' ? /^[cdsr]*/ : /^/;
+    const flags = taken.exec(this.code.slice(this.index))?.[0] ?? '';
+    this.index += flags.length;
+    return !pattern || (word === 's' ? /^[msixpodualngcer]*$/ : /^[msixpodualngc]*$/).test(flags) ? flags : undefined;
   }
 
   /** A `/`: a pattern where a term comes, a division or `//` after one; unknown where perl could read either. */
@@ -328,7 +358,9 @@ class PerlReader {
     if (body === undefined || STRING_CODE.test(unescaped(body))) {
       return 'unknown';
     }
-    this.index += (/^[A-Za-z]*/.exec(this.code.slice(this.index))?.[0] ?? '').length;
+    if (this.flags('m') === undefined) {
+      return 'unknown';
+    }
     this.expect = 'operator';
     return undefined;
   }
