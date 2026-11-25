@@ -96,19 +96,21 @@ function pipeValues(text: string): string[] {
 /**
  * The `value` of each JSON object whose `type` is `password` or whose `name` or `id` marks one. Each balanced
  * `{...}` of the text that parses is walked, nested objects and JSON held as a string included, after a stray `{`
- * that never closes too; the rest of the text (a span that does not parse) is read by the flat-object patterns.
+ * that never closes and inside a span that does not parse too; the rest of the text is read by the flat-object
+ * patterns.
  */
 function jsonValues(text: string): string[] {
   const found: string[] = [];
   const rest: string[] = [];
   let from = 0;
-  for (const [start, end] of objectSpans(text)) {
+  walkSpans(text, (start, end) => {
     const printed = printedValues(text.slice(start, end), 0);
-    if (printed === undefined) continue;
+    if (printed === undefined) return false;
     found.push(...printed);
     rest.push(text.slice(from, start));
     from = end;
-  }
+    return true;
+  });
   rest.push(text.slice(from));
   return [...found, ...flatObjectValues(rest.join(' '))];
 }
@@ -178,54 +180,62 @@ function marksPassword(record: JsonRecord): boolean {
 }
 
 /**
- * How often the brace scan starts over past a `{` that never closes before the flat patterns read the rest. Each resume
- * reads on to the end of the text, so the scan reads at most 33 times its length.
+ * How often the brace scan starts over, past a `{` that never closes or inside a span that does not parse, before the
+ * flat patterns read the rest. Each resume reads on to the end of the text at most, so the scan reads at most 33 times
+ * its length.
  */
 const MAX_RESUMES = 32;
 
 /**
- * The start and end of each outermost balanced `{...}` of `text`, a brace inside a JSON string not counted. A `{` left
- * open at the end is not a span: the scan starts over just after it, so objects after a stray brace are still walked.
- * It starts over at most `MAX_RESUMES` times, so objects after up to that many stray braces are still walked and a
- * long result full of open braces (a cut-off nested dump) costs at most `MAX_RESUMES + 1` passes; the flat patterns
- * read what is left.
+ * Gives `take` the start and end of each balanced `{...}` of `text`, outermost first and from left to right, a brace
+ * inside a JSON string not counted; `take` says whether it took the span (it parses). A span taken is not read again.
+ * One it refuses is scanned again from just after its `{` when it holds another, so an object wrapped in text that is
+ * not JSON is still found, and so is one after a `{` that never closes. Both count against `MAX_RESUMES`: past it a
+ * refused span is skipped and a `{` left open ends the scan.
  * `cost`, when given, gets the characters the scan read, so a test bounds the work rather than the time it took.
  */
-export function objectSpans(text: string, cost?: { scanned: number }): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
+export function walkSpans(text: string, take: (start: number, end: number) => boolean, cost?: { scanned: number }): void {
   let from = 0;
-  let scanned = 0;
-  for (let resumes = 0; resumes <= MAX_RESUMES; resumes += 1) {
-    const open = scanSpans(text, from, spans);
-    scanned += text.length - from;
-    if (open === undefined) break;
-    from = open + 1;
+  let resumes = 0;
+  while (from < text.length) {
+    const start = text.indexOf('{', from);
+    const end = start === -1 ? undefined : spanEnd(text, start);
+    if (cost !== undefined) cost.scanned += (end ?? text.length) - from;
+    if (start === -1) return;
+    if (end !== undefined && (take(start, end) || resumes === MAX_RESUMES || !holdsBrace(text, start, end))) {
+      from = end;
+      continue;
+    }
+    if (resumes === MAX_RESUMES) return;
+    resumes += 1;
+    from = start + 1;
   }
-  if (cost !== undefined) cost.scanned = scanned;
-  return spans;
 }
 
-/** Adds each outermost balanced `{...}` of `text` from `from` on to `spans`; the start of one left open, if any. */
-function scanSpans(text: string, from: number, spans: Array<[number, number]>): number | undefined {
+/** True when the span from `start` to `end` holds another `{` after its first. */
+function holdsBrace(text: string, start: number, end: number): boolean {
+  return text.slice(start + 1, end).includes('{');
+}
+
+/** Where the balanced `{...}` that starts at `start` ends, a brace inside a JSON string not counted; undefined when it never closes. */
+function spanEnd(text: string, start: number): number | undefined {
   let depth = 0;
-  let start = from;
   let inString = false;
-  for (let index = from; index < text.length; index += 1) {
+  for (let index = start; index < text.length; index += 1) {
     const char = text[index];
     if (inString) {
       if (char === '\\') index += 1;
       else if (char === '"') inString = false;
-    } else if (char === '"' && depth > 0) {
+    } else if (char === '"') {
       inString = true;
     } else if (char === '{') {
-      if (depth === 0) start = index;
       depth += 1;
-    } else if (char === '}' && depth > 0) {
+    } else if (char === '}') {
       depth -= 1;
-      if (depth === 0) spans.push([start, index + 1]);
+      if (depth === 0) return index + 1;
     }
   }
-  return depth > 0 ? start : undefined;
+  return undefined;
 }
 
 /** The `value` of each flat object in text that is not JSON, by the patterns, as printed and unescaped. */

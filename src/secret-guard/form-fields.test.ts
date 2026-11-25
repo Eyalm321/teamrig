@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FormFields, objectSpans } from './form-fields.ts';
+import { FormFields, walkSpans } from './form-fields.ts';
 import { ToolOutputRedactor } from './redactor.ts';
 
 const join = (...parts: string[]): string => parts.join('');
@@ -64,9 +64,38 @@ describe('FormFields', () => {
     // The work, not the time: a time bound fails under a loaded host or coverage. Each of the 32 resumes reads on to the end.
     for (const text of ['{'.repeat(1_000_000), '{"a":'.repeat(200_000), '{"'.repeat(500_000)]) {
       const cost = { scanned: 0 };
-      assert.deepEqual(objectSpans(text, cost), []);
+      walkSpans(text, () => assert.fail('no span closes'), cost);
       assert.ok(cost.scanned <= 33 * text.length, `${text.slice(0, 5)}: read ${cost.scanned} of ${text.length}`);
       assert.deepEqual(values(text), []);
+    }
+  });
+
+  it('walks a nested password-field object inside a span that does not parse', () => {
+    const object = join('{"type":"password","attrs":{"a":1},"value":"', PASSWORD, '"}');
+    for (const [name, text] of [
+      ['a wrapper that is not JSON', join('Result { data: [', object, '] }')],
+      ['two wrappers', join('Outer { inner: Result { data: [', object, '] } }')],
+      ['quotes that do not balance before the object', join('{ size 5" wide ', object, ' "}')],
+      ['a quote left open inside the wrapper', join('{ size 5" wide ', object, ' }')],
+    ] as const) {
+      assert.deepEqual(values(text), [PASSWORD], name);
+    }
+  });
+
+  it('reads a span that parses once, with no scan inside it', () => {
+    const text = join('{"fields":[', '{"a":{"b":1}},'.repeat(50), '{"input":{"name":"pwd","value":"', PASSWORD, '"}}]}');
+    const cost = { scanned: 0 };
+    const taken: string[] = [];
+    walkSpans(text, (start, end) => taken.push(text.slice(start, end)) > 0, cost);
+    assert.deepEqual(taken, [text]);
+    assert.equal(cost.scanned, text.length);
+  });
+
+  it('counts the scans inside spans that do not parse against the same 32 resumes, so the work stays within 33 times the length', () => {
+    for (const text of [join('{ a: '.repeat(2_000), '}'.repeat(2_000)), '{ a: { b: 1 } }'.repeat(5_000), join('{ '.repeat(40), '}'.repeat(40), '{ '.repeat(100_000))]) {
+      const cost = { scanned: 0 };
+      walkSpans(text, () => false, cost);
+      assert.ok(cost.scanned <= 33 * text.length, `${text.slice(0, 5)}: read ${cost.scanned} of ${text.length}`);
     }
   });
 
