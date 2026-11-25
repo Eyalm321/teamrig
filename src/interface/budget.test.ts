@@ -1,12 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { calibrationOf } from '../budget/calibration.ts';
 import { NO_TASK_ROW, type ClassRow } from '../budget/class-spend.ts';
 import { fiveHourForecast } from '../budget/five-hour-forecast.ts';
 import { weekWindow } from '../budget/pace.ts';
-import type { WeekReading } from '../budget/week.ts';
 import { MS_PER_HOUR, MS_PER_WEEK } from '../core/time.ts';
-import { budgetBody, type BudgetInput } from './budget.ts';
+import { budgetBody, type BudgetInput, type BudgetWeekInput } from './budget.ts';
 
 const RESET = Date.parse('2026-10-21T01:00:00Z');
 const WINDOW = weekWindow(RESET, 1);
@@ -14,26 +12,20 @@ const NOW = Date.parse('2026-10-15T11:00:00Z');
 const DAY_END = Date.parse('2026-10-16T00:00:00Z');
 
 /** 57% used at 11:00, 1% of the week = 7.5M W, a 10.25% allowance today, everyone's 5.16% today. */
-const WEEK: WeekReading = {
+const WEEK: BudgetWeekInput = {
   reset: RESET,
   window: WINDOW,
-  periodKind: 'week',
   usedPct: 57,
   statusAt: NOW,
   wPerPct: 7_500_000,
   rateFrom: 'learned',
-  calibration: calibrationOf([]),
   covered: true,
-  pace: { window: WINDOW, linePct: 20.5, gapPts: 36.5, state: 'ahead' },
+  pace: { linePct: 20.5, gapPts: 36.5, state: 'ahead' },
   allowancePct: 10.25,
   plannedPct: 14.3,
-  todayFrom: Date.parse('2026-10-15T00:00:00Z'),
-  todayW: 38_700_000,
   todayWPerPct: 5_000_000,
-  usedWPerPct: 7_500_000,
-  teamDay: { usedPct: 5.16, pacePct: 4.7 },
-  pool: undefined,
-  forecast: { risePts: 12, endPct: 121, fullAt: Date.parse('2026-10-18T09:00:00Z') },
+  teamDay: { usedPct: 5.16, pacePct: 4.7, pastLimit: false },
+  forecast: { endPct: 121, fullAt: Date.parse('2026-10-18T09:00:00Z') },
 };
 
 const CLASSES: ClassRow[] = [
@@ -116,7 +108,7 @@ describe('budgetBody', () => {
   });
 
   it('serves an unmeasured week with null numbers and no forecast', () => {
-    const unknown: WeekReading = { ...WEEK, window: undefined, reset: undefined, usedPct: undefined, wPerPct: undefined, todayWPerPct: undefined, pace: undefined, allowancePct: undefined, plannedPct: undefined, teamDay: undefined, forecast: undefined, rateFrom: undefined, statusAt: undefined };
+    const unknown: BudgetWeekInput = { ...WEEK, window: undefined, reset: undefined, usedPct: undefined, wPerPct: undefined, todayWPerPct: undefined, pace: undefined, allowancePct: undefined, plannedPct: undefined, teamDay: undefined, forecast: undefined, rateFrom: undefined, statusAt: undefined };
     const body = budgetBody(input({ week: unknown, fiveHour: undefined }));
     assert.deepEqual(body.week?.usedPct, null);
     assert.deepEqual(body.week?.elapsedPct, null);
