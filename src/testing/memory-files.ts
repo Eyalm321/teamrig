@@ -180,8 +180,8 @@ export class MemoryFiles implements Files {
 
   async realPath(path: string): Promise<string | undefined> {
     let resolved = '';
-    for (const part of normalisePath(path).split('/')) {
-      const next = resolved === '' && part === '' ? '' : `${resolved}/${part}`;
+    for (const [index, part] of normalisePath(path).split('/').entries()) {
+      const next = index === 0 ? part : `${resolved}/${part}`;
       resolved = this.links.get(next) ?? next;
     }
     return this.holds(resolved) ? resolved : undefined;
