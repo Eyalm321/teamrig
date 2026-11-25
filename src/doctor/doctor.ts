@@ -147,7 +147,10 @@ export interface SecretDeny {
 export interface ContextFinding extends Finding {
   readonly kind: 'context-size' | 'context-lists';
   readonly budget: keyof ContextFilesConfig;
-  /** The files or folders whose text is over the budget, so an open task naming one is known to cover the finding (#814). */
+  /**
+   * The files or folders whose text is over the budget. Only a one-file budget's path covers the finding in a task that
+   * names it (`ONE_FILE_BUDGETS` in src/cli/unowned.ts); a total's are named for other reasons (#814).
+   */
   readonly paths?: readonly string[];
 }
 
