@@ -24,9 +24,9 @@ export interface ServedBudgetWeek {
   readonly reset: string | null;
   /** Where the pace line reaches the target; the hours after it are the reserve's. */
   readonly paceEnd: string | null;
-  /** How far `at` is from `start` to `reset`, in percent. */
+  /** How far `at` is from `start` to `reset`, in percent: as of `at`, as the pace's three fields and `forecast` are. */
   readonly elapsedPct: number | null;
-  /** Where the pace line stands now, in percent of the week. */
+  /** Where the pace line stands at `at`, in percent of the week. */
   readonly paceLinePct: number | null;
   /** The use minus the line, in points: positive is ahead of it. */
   readonly gapPts: number | null;
@@ -44,11 +44,11 @@ export interface ServedBudgetWeek {
 export interface ServedBudgetToday {
   /** What the pace line plans for today. */
   readonly plannedPct: number | null;
-  /** The team's allowance for today; below `plannedPct` it is a short day. */
+  /** The team's allowance for today, as of `at`; below `plannedPct` it is a short day. */
   readonly allowancePct: number | null;
   /** Everyone's use today inside the week: the team's sessions and the use outside it. */
   readonly usedPct: number | null;
-  /** Its in-day pace. */
+  /** Its in-day pace, as of `at`. */
   readonly pacePct: number | null;
   /** At or past 100% of the week, which sets the allowance behind that pace. */
   readonly pastLimit: boolean;
@@ -91,7 +91,7 @@ export interface ServedBudgetTeam {
   readonly elapsedPct: number | null;
   /** Its tasks not done or dropped. */
   readonly active: number;
-  /** Its tasks done since that week's start (the last seven days when no week can be read). */
+  /** Its tasks done since that week's start (the last seven days to `at` when no week can be read), but those a compaction archived. */
   readonly finishedThisWeek: number;
 }
 
@@ -102,6 +102,8 @@ export interface BudgetBody {
   /**
    * The first moment after `at` an answer here may change with no file moving: the end of the UTC day, the
    * week's reset, the five-hour window's, a forecast reaching 100%. The revision covers files and never the clock.
+   * It leaves out the fields that move with the clock itself and are as of `at`: the week's elapsed percent, pace and
+   * forecast, today's allowance and pace, and a team's elapsed percent and its last seven days' finished tasks.
    */
   readonly validUntil: string;
   /** `budget.enabled`: with it off, every part is null. */
