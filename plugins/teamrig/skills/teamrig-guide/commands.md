@@ -888,7 +888,7 @@ deletes those it proves landed; it reads no network and is raised once a reposit
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
+it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, and
 its session, told at the target, a second window as long as the target and at most 24 h (at once when the lead
