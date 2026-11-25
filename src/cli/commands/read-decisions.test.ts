@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { JsonRecord } from '../../core/guards.ts';
+import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { INTERFACE_VERSION } from '../../interface/index.ts';
 import { TEST_OWNER_CARD_FLAGS } from '../../testing/card.ts';
 import { CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
@@ -47,7 +47,9 @@ describe('read decisions', () => {
     assert.match(String(answer['revision']), /^[0-9a-f]{16}$/);
     assert.deepEqual(GROUPS.map((group) => keysOf(answer, group)), [['T1'], [], [], ['T3'], ['T2']]);
     const [first] = rowsOf(answer, 'pending');
-    assert.deepEqual([first?.['owner'], first?.['team'], (first?.['card'] as JsonRecord | undefined)?.['question']], ['alpha', null, TEST_OWNER_CARD_FLAGS[1]]);
+    const card = first?.['card'];
+    assert.ok(isRecord(card));
+    assert.deepEqual([first?.['owner'], first?.['team'], card['question']], ['alpha', null, TEST_OWNER_CARD_FLAGS[1]]);
     const alpha = served(await kit.run([...READ_DECISIONS, '--owner', 'alpha']));
     assert.deepEqual(GROUPS.map((group) => keysOf(alpha, group)), [['T1'], [], [], [], ['T2']]);
   });
