@@ -144,7 +144,7 @@ async function weekStampsOf(runtime: CliRuntime, folder: string): Promise<(strin
 }
 
 /** A folder's entries by name, then each one's stamp: a file added, removed or written moves it. */
-export async function folderStampsOf(runtime: CliRuntime, folder: string): Promise<(string | null)[]> {
+async function folderStampsOf(runtime: CliRuntime, folder: string): Promise<(string | null)[]> {
   const names = (await runtime.files.list(folder)).sort();
   return [names.join(','), ...(await stampsOf(runtime, names.map((name) => join(folder, name))))];
 }
