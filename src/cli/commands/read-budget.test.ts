@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatTeamWeek } from '../../budget/team-week-summary.ts';
 import { formatConfig } from '../../config/load.ts';
-import type { JsonRecord } from '../../core/guards.ts';
+import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { MS_PER_DAY, MS_PER_HOUR } from '../../core/time.ts';
 import { INTERFACE_VERSION } from '../../interface/index.ts';
 import { APP, CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
@@ -36,6 +36,13 @@ async function add(kit: CliHarness, title: string, owner: string, options: RunOp
 
 const teamsOf = (answer: JsonRecord): JsonRecord[] => rowsOf(answer, 'teams');
 
+/** The record `answer` holds under `key`, such as its week. */
+function partOf(answer: JsonRecord | undefined, key: string): JsonRecord {
+  const part = answer?.[key];
+  assert.ok(isRecord(part), `the answer has no ${key}`);
+  return part;
+}
+
 describe('read budget', () => {
   it("serves every part null with the budget off, and the team's task counts", async () => {
     const kit = new CliHarness();
@@ -57,7 +64,7 @@ describe('read budget', () => {
     await add(kit, 'Ship the page', 'alpha');
     const answer = served(await kit.run(READ_BUDGET));
     assert.deepEqual([answer['enabled'], answer['problems'], answer['fiveHour']], [true, [], null]);
-    const week = answer['week'] as JsonRecord;
+    const week = partOf(answer, 'week');
     assert.equal(week['rateFrom'], 'limit');
     assert.deepEqual(Object.keys(week), ['usedPct', 'start', 'reset', 'paceEnd', 'elapsedPct', 'paceLinePct', 'gapPts', 'state', 'rateFrom', 'covered', 'statusAt', 'forecast']);
     assert.ok(answer['today'] !== null);
@@ -86,9 +93,9 @@ describe('read budget', () => {
     const now = kit.clock.now();
     await ok(kit, ['statusline'], { stdin: statusInput(30, 85, now + 2 * MS_PER_HOUR) });
     const answer = served(await kit.run(READ_BUDGET));
-    const week = answer['week'] as JsonRecord;
+    const week = partOf(answer, 'week');
     assert.deepEqual([week['usedPct'], week['reset'], typeof week['elapsedPct']], [30, new Date(RESET).toISOString(), 'number']);
-    const fiveHour = answer['fiveHour'] as JsonRecord;
+    const fiveHour = partOf(answer, 'fiveHour');
     assert.deepEqual([fiveHour['usedPct'], fiveHour['resetsAt'], fiveHour['warn']], [85, new Date(now + 2 * MS_PER_HOUR).toISOString(), true]);
     // Nothing is spent yet, so every class with a share is served with it and none is held.
     const shared = rowsOf(answer, 'classes').filter((row) => typeof row['sharePct'] === 'number');
@@ -106,7 +113,7 @@ describe('read budget', () => {
     const answer = served(await kit.run(READ_BUDGET));
     assert.deepEqual(answer['problems'], []);
     const web = teamsOf(answer).find((team) => team['team'] === 'web');
-    assert.deepEqual((web?.['week'] as JsonRecord | null)?.['usedPct'], 5);
+    assert.equal(partOf(web, 'week')['usedPct'], 5);
     assert.equal(web?.['elapsedPct'], ((now - start) / (RESET - start)) * 100);
   });
 
@@ -129,6 +136,6 @@ describe('read budget', () => {
     await ok(kit, ['statusline'], { stdin: statusInput(55, 45, kit.clock.now() + 2 * MS_PER_HOUR) });
     const moved = served(await kit.run([...READ_BUDGET, '--unless', `budget=${held}`]));
     assert.equal(moved['unchanged'], undefined);
-    assert.deepEqual([(moved['week'] as JsonRecord)['usedPct'], (moved['fiveHour'] as JsonRecord)['usedPct']], [55, 45]);
+    assert.deepEqual([partOf(moved, 'week')['usedPct'], partOf(moved, 'fiveHour')['usedPct']], [55, 45]);
   });
 });
