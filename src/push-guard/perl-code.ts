@@ -32,10 +32,13 @@ const RUNNERS = new Set([
 export const PERL_RUNNERS = /\b(?:system|exec|qx|readpipe|open|pipe|fork|syscall|eval|do|require|use|no|dump|goto)\b/;
 /** Words that take a quoted body: `q{}`, `m//`, `s///`, `tr///`. */
 const QUOTE_WORDS = new Set(['q', 'qq', 'qw', 'qr', 'm', 's', 'tr', 'y', 'qx']);
-/** Words after which perl reads a term, so a `/` starts a pattern: `print if /x/`, `split /,/`. */
+/**
+ * Words after which perl reads a term, so a `/` starts a pattern: `print if /x/`, `split /,/`. Not `say`, which is a
+ * name of no meaning without `-E`, where a `/` after it divides.
+ */
 const TERM_WORDS = new Set([
-  'if', 'unless', 'while', 'until', 'and', 'or', 'not', 'xor', 'x', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'cmp',
-  'return', 'split', 'grep', 'map', 'join', 'push', 'unshift', 'print', 'say', 'printf', 'die', 'warn', 'defined',
+  'if', 'unless', 'while', 'until', 'and', 'or', 'not', 'xor', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'cmp',
+  'return', 'split', 'grep', 'map', 'join', 'push', 'unshift', 'print', 'printf', 'die', 'warn', 'defined',
   'ref', 'scalar', 'lc', 'uc', 'lcfirst', 'ucfirst', 'length', 'chomp', 'chop', 'chr', 'ord', 'sort', 'reverse',
   'keys', 'values', 'each', 'delete', 'exists', 'for', 'foreach', 'else', 'elsif', 'my', 'our', 'local',
 ]);
@@ -98,6 +101,9 @@ function optionsEnd(args: readonly ShellWord[], codeArgs: readonly number[]): nu
   return args.length;
 }
 
+/** A number; the letters after it are a word of their own: `1x3` is `1 x 3`. */
+const NUMBER = /^(?:0[xX][\da-fA-F_]*|0[bB][01_]*|\d[\d_]*(?:\.(?!\.)[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/;
+
 /** What perl reads after a token: a term, where `/` starts a pattern; an operator, where it divides; or either. */
 type Expect = 'term' | 'operator' | 'either';
 
@@ -110,6 +116,8 @@ class PerlReader {
   private readonly code: string;
   private index = 0;
   private expect: Expect = 'term';
+  /** Whether the last token is a bare word, which may take the variable after it as its file handle: `print $fh /x/`. */
+  private afterWord = false;
 
   constructor(code: string) {
     this.code = code;
@@ -121,6 +129,8 @@ class PerlReader {
       const char = code[this.index] ?? '';
       const next = code[this.index + 1] ?? '';
       let step: PerlReading | undefined;
+      const afterWord = this.afterWord;
+      this.afterWord = afterWord && /\s/.test(char);
       if (/\s/.test(char)) {
         this.index += 1;
       } else if (char === '=' && (this.index === 0 || code[this.index - 1] === '\n') && /[A-Za-z]/.test(next)) {
@@ -134,13 +144,13 @@ class PerlReader {
       } else if (char === "'" || char === '"') {
         step = this.quoted(char === '"', char);
       } else if (char === '$' || char === '@' || char === '%' || char === '&' || char === '*') {
-        step = this.sigil(char, next);
+        step = this.sigil(char, next, afterWord);
       } else if (char === '-' && next === '>') {
         step = this.arrow();
       } else if (/[A-Za-z_]/.test(char)) {
         step = this.word();
       } else if (/\d/.test(char)) {
-        this.index += (/^\d\w*(?:\.(?!\.)\w*)?/.exec(code.slice(this.index))?.[0] ?? char).length;
+        this.index += (NUMBER.exec(code.slice(this.index))?.[0] ?? char).length;
         this.expect = 'operator';
       } else if (char === '/') {
         step = this.slash();
@@ -149,6 +159,9 @@ class PerlReader {
       } else if (char === '?' && this.expect !== 'operator') {
         // Where a term comes, perls before 5.22 read `?...?` as a pattern.
         return 'unknown';
+      } else if ((char === '+' || char === '-') && next === char) {
+        // After a term `++` and `--` end it; before one they start it: what comes next is as it was.
+        this.index += 2;
       } else {
         this.index += 1;
         this.expect = char === ')' || char === ']' ? 'operator' : char === '}' ? 'either' : 'term';
@@ -174,7 +187,7 @@ class PerlReader {
    * A variable, a call through `&` or a dereference, which may reach anything, so it may run. `%`, `&` and `*` after
    * a term are operators. `@ARGV` counts as running: perl opens the names it holds, and a name may end in a pipe.
    */
-  private sigil(sigil: string, next: string): PerlReading | undefined {
+  private sigil(sigil: string, next: string, afterWord: boolean): PerlReading | undefined {
     if ((sigil === '%' || sigil === '&' || sigil === '*') && (this.expect === 'operator' || next === sigil)) {
       this.index += next === sigil ? 2 : 1;
       this.expect = 'term';
@@ -195,7 +208,8 @@ class PerlReader {
       return 'unknown';
     }
     this.index = this.code.length - rest.length + name.length;
-    this.expect = 'operator';
+    // A variable after a word, with a blank after it, may be the word's file handle, so a term may follow it.
+    this.expect = afterWord && sigil === '$' && /\s/.test(this.code[this.index] ?? '') ? 'either' : 'operator';
     return this.oldSeparator() ? 'unknown' : /\bARGV\b/.test(name) ? 'runs' : undefined;
   }
 
@@ -231,6 +245,11 @@ class PerlReader {
       return 'unknown';
     }
     const last = word.split('::').at(-1) ?? word;
+    if (word === 'x' && this.expect === 'operator') {
+      this.expect = 'term';
+      return undefined;
+    }
+    this.afterWord = true;
     if (RUNNERS.has(last) || /^(?:ARGV|format)$/.test(last)) {
       return 'runs';
     }
@@ -314,16 +333,15 @@ class PerlReader {
     return undefined;
   }
 
-  /** A `<`: a here-document, which the reading does not follow; `<FH>` or `<>`; or an operator. */
+  /** A `<`: `<FH>`, `<$fh>` or `<>` where a term comes, an operator after one; unknown for anything else. */
   private angle(next: string): PerlReading | undefined {
     const rest = this.code.slice(this.index);
-    if (rest.startsWith('<<>>')) {
-      this.index += 4;
-      this.expect = 'operator';
-      return undefined;
+    if (this.expect === 'either') {
+      return 'unknown';
     }
-    if (this.expect !== 'operator') {
-      const handle = next === '<' ? undefined : /^<[^<>\s'"`]*>/.exec(rest)?.[0];
+    if (this.expect === 'term') {
+      // Any other `<...>` is a file pattern, which interpolates as a string does.
+      const handle = /^(?:<<>>|<\$?[\w:]*>)/.exec(rest)?.[0];
       if (handle === undefined) {
         return 'unknown';
       }

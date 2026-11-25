@@ -42,6 +42,9 @@ describe('readPerl', () => {
       'while (<STDIN>) { print } print <$fh>, <<>>',
       'print STDERR "x"',
       'my %h = (s => 1, y => 2); print 1 / 2 / 3, $x // 0',
+      '$x++ / 2; $x-- / 2; ++$x; --$x; m/`x`/',
+      'print 1x3, 0x1f, 1_000, 1.5e3 / 2, /`x`/',
+      'print <$fh>, <A::B>, <>',
     ]);
   });
 
@@ -91,6 +94,14 @@ describe('readPerl', () => {
       "$x'y; print 'z'",
       "$o->m'x",
       'print length < 3',
+      'print time </x/ > 1',
+      'print <*.c>',
+      'print <$h{x}>',
+      'print <a\\>b>',
+      'x / 1',
+      'say / 1',
+      'print $fh /x/',
+      '$h{a}++ / 1',
       'print ?`x`?',
       '/(*{ `x` })/',
     ]);
