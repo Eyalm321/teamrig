@@ -359,6 +359,31 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('asks about a perl one-liner whose backticks stand where perl reads code and a looser reading reads text (#1426)', () => {
+    expectRows([
+      // A `++` or `--` after a term, so the `/` divides.
+      ["perl -e '$x++ /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      ["perl -e '$h{a}-- /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      // A `<` after a word that takes no argument compares.
+      ["perl -e 'print time <q>\">.`git push origin main`.q>\">'", 'ask', 'doubt'],
+      // A file pattern interpolates.
+      ["perl -e 'my $s = \"`git push origin main`\"; print <@{[eval($s)]}>'", 'ask', 'doubt'],
+      // `x` and, without -E, `say` are plain names, after which a `/` divides.
+      ["perl -e 'x /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      ["perl -e 'say /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      // A pattern after a file handle, and after the `x` a number runs into.
+      ["perl -e 'print $x /\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
+      ["perl -e 'print 1x/\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
+      // The same tokens beside backticks that stay text.
+      ["perl -ne '$x++ / 2; print if m/`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -ne '++$n; print \"$n: $_\" if /`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -ne 'print if $n-- > 1 and /`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -e 'while (<STDIN>) { print if /`git push origin main`/ }'", 'allow'],
+      ["perl -e 'print \"-\" x 3, q{`git push origin main`}'", 'allow'],
+      ["perl -e 'print 1x3, q{`git push origin main`}'", 'allow'],
+    ]);
+  });
+
   it('allows quoted text whose backticks never close, as bash runs nothing there (T2764)', () => {
     expectRows([
       ["printf '%s' 'then `\\`' ; git push origin t1-x", 'allow'],
