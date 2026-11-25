@@ -28,6 +28,7 @@ import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from
 import { nodeHttpClient } from '../core/http.ts';
 import { sigstoreVerifier } from '../kit/kit-attestation.ts';
 import { kitReleaseAttestations } from '../composition/release-attestations.ts';
+import { nodeTerminalHosts } from '../composition/terminal-host-repin.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
@@ -145,6 +146,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     cpu: nodeHostCpu(),
     run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
+    terminalHosts: nodeTerminalHosts(process.env, process.pid),
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
       keeper: systemCredentialKeeper(
