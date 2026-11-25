@@ -103,6 +103,12 @@ describe('read budget', () => {
     assert.ok(Date.parse(String(answer['validUntil'])) <= now + 2 * MS_PER_HOUR, String(answer['validUntil']));
   });
 
+  it("is valid until the budget's UTC day ends, whatever clock the team is on: today's numbers start over then", async () => {
+    const kit = new CliHarness({ ...BUDGET_ON, timeZone: 'America/New_York' });
+    await add(kit, 'Ship the page', 'alpha');
+    assert.equal(served(await kit.run(READ_BUDGET))['validUntil'], '2030-01-09T00:00:00.000Z');
+  });
+
   it("counts a peer team's stores on the account and serves a tree team's week file with how far through it the answer is", async () => {
     const kit = await treeHarness({ budget: { enabled: true, weeklyLimitW: 1_000_000_000 } });
     await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], budget: { enabled: true } }));

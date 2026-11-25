@@ -3447,8 +3447,8 @@ asked and its meetings, which say which waits were asked.
 each instant a UTC one. It is as of the last stored measure: `teamrig budget` reads the transcripts first, the
 budget hooks after each turn, and a read measures and writes nothing, so a number can trail the command's by a turn.
 
-- `at`, and `validUntil`: the first moment after `at` a number may move with no file moving: the end of the team's
-  day, the week's reset, the five-hour window's, or a forecast reaching 100%. The clock is no part of `revision`.
+- `at`, and `validUntil`: the first moment after `at` a number may move with no file moving: the end of the UTC
+  day (the budget's today), the week's reset, the five-hour window's, or a forecast reaching 100%. The clock is no part of `revision`.
 - `enabled`: `budget.enabled`. With it off, `week`, `today` and `fiveHour` are `null` and `classes` is empty.
 - `week`: `usedPct`, `start`, `reset` and `paceEnd` (where the pace line reaches the target; the hours after it are
   the reserve's), `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`, `gapPts` (the use minus the
