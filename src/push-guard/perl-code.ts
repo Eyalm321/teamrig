@@ -5,8 +5,8 @@ import type { ShellWord } from './tokenizer.ts';
 /**
  * What the push guard reads of a perl one-liner's own code (`perl -e`, `-E`, `-ne`, `-pe`). Backticks in a perl
  * string, pattern or comment are text perl never runs, so they are no command; backticks in its code, `qx`,
- * `system`, `exec` and the like run one. The reading is careful: it answers 'none' only when it reads every part
- * of the code and finds nothing that may run a command or code it cannot see.
+ * `system`, `exec` and the like run one. The reading is a closed list: it answers 'none' only for code made of the
+ * forms it knows, each in a place it knows, none of which runs a command or code it cannot see.
  */
 
 /** 'none': the code runs no command; 'runs': it may run one; 'unknown': the reading cannot tell. */
@@ -30,30 +30,11 @@ const RUNNERS = new Set([
  * reads those as held text already.
  */
 export const PERL_RUNNERS = /\b(?:system|exec|qx|readpipe|open|pipe|fork|syscall|eval|do|require|use|no|dump|goto)\b/;
-/** Words that take a quoted body: `q{}`, `m//`, `s///`, `tr///`. */
-const QUOTE_WORDS = new Set(['q', 'qq', 'qw', 'qr', 'm', 's', 'tr', 'y', 'qx']);
 /**
- * Words after which perl reads a term, so a `/` starts a pattern: `print if /x/`, `split /,/`. Not `say`, which is a
- * name of no meaning without `-E`, where a `/` after it divides.
+ * The options whose effect the reading knows: loops and printing (`-n`, `-p`, `-l`, `-a`, `-F,`), record ends, warnings,
+ * in-place edits and the code's own. Any other may load code (`-M`, `-d`, `-x`) or take the rest of its word (`-pie`).
  */
-const TERM_WORDS = new Set([
-  'if', 'unless', 'while', 'until', 'and', 'or', 'not', 'xor', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'cmp',
-  'return', 'split', 'grep', 'map', 'join', 'push', 'unshift', 'print', 'printf', 'die', 'warn', 'defined',
-  'ref', 'scalar', 'lc', 'uc', 'lcfirst', 'ucfirst', 'length', 'chomp', 'chop', 'chr', 'ord', 'sort', 'reverse',
-  'keys', 'values', 'each', 'delete', 'exists', 'for', 'foreach', 'else', 'elsif', 'my', 'our', 'local',
-]);
-/** Options that load code perl does not get on the line: a module (`-M`, `-m`), the debugger (`-d`), `-x`. */
-const LOADS = /^-[A-Za-z]*[Mmdx]/;
-/** A cluster where `-i` takes the rest as its backup suffix: in `-pie` the `e` is a suffix, not `-e`. */
-const SUFFIXED = /^-[A-Za-z]*i[A-Za-z]/;
-/**
- * Code inside an interpolating string or a pattern: `@{[ ]}`, `${\ }`, `$#{ }`, a subscript such as `$h{...}` or
- * `$a[...]`, or a pattern's code block, `(?{ })`, `(??{ })` or `(*{ })`. A subscript may follow any variable name:
- * a word, one with the old `'` package separator (`$x'y` is `$x::y`), a caret name such as `$^W` or one punctuation
- * character such as `$-` or `@+`; perl runs it as code. So may any `->` after a name: a postfix dereference such as
- * `$x->@[...]` interpolates under `-E`.
- */
-const STRING_CODE = /[$@]\s*\{(?!\^?\w+\})|\$#\{|[$@](?:\^\w|[^\w\s]|[\w:']+)\s*(?:\[|\{|->)|\((?:\?\??|\*)\{/;
+const OPTION = /^-(?:-|(?:[nplaw]|0[0-7]*)*(?:i(?:\.\w+)?|[eE])?|F(?:[,:;]|\\t))$/;
 
 /**
  * The inline code a perl call runs and what it may run, or undefined for any other call and for perl code read
@@ -75,8 +56,7 @@ export function perlCodeOf(launched: ProgramLaunch, stdin: ShellWord | undefined
   // perl runs each `-e` as one line of a single program.
   const code = words.length > 0 ? words.map((word) => word.text).join('\n') : inline.code;
   const options = optionsEnd(args, codeArgs);
-  const loads = (word: ShellWord, index: number): boolean =>
-    !codeArgs.includes(index) && (LOADS.test(word.text) || SUFFIXED.test(word.text));
+  const loads = (word: ShellWord, index: number): boolean => !codeArgs.includes(index) && !OPTION.test(word.text);
   const readable =
     words.every((word) => !word.dynamic) &&
     codeArgs.every((index) => index < options) &&
@@ -101,298 +81,402 @@ function optionsEnd(args: readonly ShellWord[], codeArgs: readonly number[]): nu
   return args.length;
 }
 
-/** A number; the letters after it are a word of their own: `1x3` is `1 x 3`. */
-const NUMBER = /^(?:0[xX][\da-fA-F_]*|0[bB][01_]*|\d[\d_]*(?:\.(?!\.)[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/;
+/** What perl reads where the reading stands; see {@link PerlReader}. */
+type State =
+  /** A statement. */
+  | 'start'
+  /** A term, after an operator, a comma or an open bracket. */
+  | 'term'
+  /** A function's first argument, or none. */
+  | 'function'
+  /** The variable of a `my`, `our` or `local`. */
+  | 'declared'
+  /** An operator, whatever stands next: `/` divides. */
+  | 'value'
+  /** An operator, or a term to some perls, as a variable may be a file handle: only operators no term starts with. */
+  | 'loose';
 
-/** What perl reads after a token: a term, where `/` starts a pattern; an operator, where it divides; or either. */
-type Expect = 'term' | 'operator' | 'either';
+/** The open brackets: `(`, the `(` of a condition or a loop, a subscript, a block, a block of `map`, `grep` or `sort`. */
+type Bracket = 'paren' | 'condition' | 'loop' | '[' | '{' | 'block' | 'list';
+
+/** The functions the reading knows: none runs a command or code from elsewhere. */
+const FUNCTIONS = new Set([
+  'print', 'printf', 'say', 'push', 'unshift', 'shift', 'pop', 'join', 'sort', 'reverse', 'split', 'grep', 'map', 'keys',
+  'values', 'each', 'delete', 'exists', 'defined', 'undef', 'scalar', 'lc', 'uc', 'lcfirst', 'ucfirst', 'length', 'substr',
+  'index', 'sprintf', 'chomp', 'chop', 'chr', 'ord', 'abs', 'int', 'die', 'warn', 'exit',
+]);
+const PRINTERS = new Set(['print', 'printf', 'say']);
+const LIST_BLOCKS = new Set(['map', 'grep', 'sort']);
+const CONDITIONS = new Set(['if', 'unless', 'while', 'until', 'for', 'foreach']);
+const INFIXES = new Set(['and', 'or', 'eq', 'ne', 'lt', 'gt', 'le', 'ge', 'cmp']);
+const DECLARES = new Set(['my', 'our', 'local']);
+/** Words that take a quoted body: `q{}`, `m//`, `s///`, `tr///`; `qx` is a runner. */
+const QUOTE_WORDS = new Set(['q', 'qq', 'qw', 'qr', 'm', 's', 'tr', 'y']);
+/** The tokens after which a `/` starts a pattern. */
+const PATTERN_AFTER = new Set([
+  '', ';', '{', '(', ',', '=~', '!~', '!', '&&', '||', 'and', 'or', 'if', 'unless', 'while', 'split', 'grep', 'map',
+]);
+/** The tokens after which a quote word takes its body. */
+const QUOTE_AFTER = new Set([...PATTERN_AFTER, '}', 'list}', '=', '.', '.=', '=>', 'eq', 'ne', 'join', 'die', 'warn', 'STDERR', 'STDOUT', ...PRINTERS]);
+/** The tokens after which `%` starts a hash. */
+const HASH_AFTER = new Set(['keys', 'values', 'each', '=', '(', ',', ...DECLARES]);
+/** The tokens after which `<STDIN>` and `<$fh>` read a line. */
+const LINE_AFTER = new Set(['(', '=', ',']);
+/** Variables perl itself acts on: the files it opens, the handlers and methods it calls. */
+const ACTED_ON = /^.(?:ARGV|ARGVOUT|SIG|INC|ISA)$/;
+
+/** What may not follow a name in code: more of it (`::`, the old `'`, a letter perl may take), or a label's colon. */
+const NAME_ENDS = String.raw`(?![\w:']|[^ -~\t\n])`;
+const WORD = new RegExp(String.raw`[A-Za-z_]\w*${NAME_ENDS}`, 'y');
+const SCALAR = new RegExp(String.raw`\$(?:[A-Za-z_]\w*|\d+)${NAME_ENDS}|\$[!@,/&.](?=[ \t\n,;)]|$)`, 'y');
+const ARRAY = new RegExp(String.raw`@[A-Za-z_]\w*${NAME_ENDS}`, 'y');
+const HASH = new RegExp(String.raw`%[A-Za-z_]\w*${NAME_ENDS}`, 'y');
+/** A whole number or a decimal, and the `x3` it runs into (`1x3` is `1 x 3`). */
+const NUMBER = /\d+(?:\.\d+)?(?:x\d+)?(?![\w.])|\d+(?=\.\.)/y;
+/** Operators no term starts with, so they are operators after any variable. */
+const SAFE_OPERATOR = /=>|=~|==|=|!=|!~|>=|>(?!>)|&&=?|\|\|=?|\.=|\.(?![.\d])|[-+]=/y;
+/** Operators that only a value before them tells from a term: a pattern, a file, a hash, a sign. */
+const VALUE_OPERATOR = /<=>|<=|<(?!<)|\*\*?=?|%=?|[-+]|\.\.(?!\.)|\/(?!\/)=?/y;
+
+/** What may follow a name in a string or pattern: never a subscript, an arrow, more of the name or an escape of one. */
+const NAME_ENDS_IN_TEXT = String.raw`(?=$|[ \t\n](?![ \t\n]*(?:[[{]|->))|:(?![:\\])|'(?![\w:\\])|-(?![>\\])|\\[nrt]|[.,;/!?()\]}|"${'`'}=+*&%#~^<>@$])`;
+const NAME_IN_TEXT = String.raw`(?:\$(?:[A-Za-z_]\w*|\d+|[!@,/&.])|@[A-Za-z_]\w*)${NAME_ENDS_IN_TEXT}`;
+/** The parts of an interpolating string: plain text, an escape with no meaning to the reading, a variable. */
+const STRING_TEXT = new RegExp(String.raw`^(?:[^\\$@]|\\(?:[nrtdDsSwWbB1-9]|[^\w\s]|_)|${NAME_IN_TEXT}|\$$|@(?=[ \t\n]|$))*$`);
+/** The same for a pattern, where `$` may end a line or a group and `(?{`, `(??{` and `(*{` hold code. */
+const PATTERN_TEXT = new RegExp(
+  String.raw`^(?:[^\\$@(]|\\(?:[nrtdDsSwWbB1-9]|[^\w\s(]|_|\((?![?*]))|\((?:(?![?*])|\?(?:[:=!]|<[=!]))|${NAME_IN_TEXT}|\$(?=[)|]|$)|@(?=[ \t\n]|$))*$`,
+);
+
+/** The delimiters a quoted body may have, with the close of each. */
+const CLOSERS: Readonly<Record<string, string>> = { '/': '/', '|': '|', '!': '!', '{': '}', '(': ')', '[': ']' };
 
 /** Reads perl code token by token; see {@link PerlCode}. */
 export function readPerl(code: string): PerlReading {
   return new PerlReader(code).read();
 }
 
+/**
+ * Reads the few forms of perl that everyday one-liners use: a token it does not know, or one where it does not expect
+ * it, ends the reading as 'unknown'. So perl code the reading has no rule for costs a question, never a missed command.
+ */
 class PerlReader {
   private readonly code: string;
   private index = 0;
-  private expect: Expect = 'term';
-  /** Whether the last token is a bare word, which may take the variable after it as its file handle: `print $fh /x/`. */
-  private afterWord = false;
+  private state: State = 'start';
+  /** The last token, where what follows it depends on it. */
+  private last = '';
+  /** Whether a blank stands before this token. */
+  private spaced = false;
+  /** Whether a subscript, `++` or `--` may follow directly: after a variable or a subscript. */
+  private subscripted = false;
+  private readonly open: Bracket[] = [];
+  private stop: PerlReading = 'unknown';
 
   constructor(code: string) {
     this.code = code;
   }
 
   read(): PerlReading {
-    const { code } = this;
-    while (this.index < code.length) {
-      const char = code[this.index] ?? '';
-      const next = code[this.index + 1] ?? '';
-      let step: PerlReading | undefined;
-      const afterWord = this.afterWord;
-      this.afterWord = afterWord && /\s/.test(char);
-      if (/\s/.test(char)) {
-        this.index += 1;
-      } else if (char === '=' && (this.index === 0 || code[this.index - 1] === '\n') && /[A-Za-z]/.test(next)) {
-        // A POD block: perl skips it up to `=cut`.
-        return 'unknown';
-      } else if (char === '#') {
-        const end = code.indexOf('\n', this.index);
-        this.index = end === -1 ? code.length : end;
-      } else if (char === '`') {
-        return 'runs';
-      } else if (char === "'" || char === '"') {
-        step = this.quoted(char === '"', char);
-      } else if (char === '$' || char === '@' || char === '%' || char === '&' || char === '*') {
-        step = this.sigil(char, next, afterWord);
-      } else if (char === '-' && next === '>') {
-        step = this.arrow();
-      } else if (/[A-Za-z_]/.test(char)) {
-        step = this.word();
-      } else if (/\d/.test(char)) {
-        this.index += (NUMBER.exec(code.slice(this.index))?.[0] ?? char).length;
-        this.expect = 'operator';
-      } else if (char === '/') {
-        step = this.slash();
-      } else if (char === '<') {
-        step = this.angle(next);
-      } else if (char === ':' && next === ':') {
-        // A name in the main package, `::f` or `::` itself, which the word lists here do not cover.
-        return 'unknown';
-      } else if (char === '?' && this.expect !== 'operator') {
-        // Where a term comes, perls before 5.22 read `?...?` as a pattern.
-        return 'unknown';
-      } else if ((char === '+' || char === '-') && next === char) {
-        // After a term `++` and `--` end it; before one they start it: what comes next is as it was.
-        this.index += 2;
-      } else {
-        this.index += 1;
-        this.expect = char === ')' || char === ']' ? 'operator' : char === '}' ? 'either' : 'term';
+    for (;;) {
+      this.spaced = this.take(/[ \t\n]+/y) !== undefined;
+      const char = this.code[this.index];
+      if (char === undefined) {
+        return this.open.length === 0 ? 'none' : 'unknown';
       }
-      if (step !== undefined) {
-        return step;
+      const subscripted = this.subscripted && !this.spaced;
+      this.subscripted = false;
+      if (!this.token(char, subscripted)) {
+        return this.stop;
       }
     }
-    return 'none';
   }
 
-  /** A string in quotes at the code's level; interpolating ones must hold no code. */
-  private quoted(interpolates: boolean, delimiter: string): PerlReading | undefined {
-    const body = this.body(delimiter);
-    if (body === undefined || (interpolates && STRING_CODE.test(unescaped(body)))) {
-      return 'unknown';
+  /** Reads one token; false where the reading ends. */
+  private token(char: string, subscripted: boolean): boolean {
+    if (char === '=' && (this.index === 0 || this.code[this.index - 1] === '\n')) {
+      // A POD block: perl skips it up to `=cut`.
+      return false;
     }
-    this.expect = 'operator';
-    return undefined;
+    if (/[A-Za-z_]/.test(char)) {
+      return this.word();
+    }
+    if (/\d/.test(char)) {
+      return this.operand() && this.take(NUMBER) !== undefined && this.becomes('value', 'number');
+    }
+    switch (char) {
+      case '`':
+        this.stop = 'runs';
+        return false;
+      case '#':
+        return this.state === 'start' && this.take(/#[^\n]*/y) !== undefined;
+      case "'":
+      case '"':
+        return this.string(char);
+      case '$':
+        return this.scalar();
+      case '@':
+        return this.operand() && this.variable(ARRAY) && this.becomes('loose', '@');
+      case '{':
+      case '[':
+        return this.opens(char, subscripted);
+      case '(':
+        return this.paren();
+      case '}':
+      case ']':
+      case ')':
+        return this.closes(char);
+      case ';':
+        return this.statementEnd();
+      default:
+        return this.operator(char, subscripted);
+    }
   }
 
-  /**
-   * A variable, a call through `&` or a dereference, which may reach anything, so it may run. `%`, `&` and `*` after
-   * a term are operators. `@ARGV` counts as running: perl opens the names it holds, and a name may end in a pipe.
-   */
-  private sigil(sigil: string, next: string, afterWord: boolean): PerlReading | undefined {
-    // `&&` is an operator anywhere; `**` and `%%` where a term comes are the glob `**` and the hash `%%`.
-    const doubled = next === sigil && sigil !== '%';
-    if ((sigil === '&' && doubled) || (sigil !== '$' && sigil !== '@' && this.expect === 'operator')) {
-      this.index += doubled ? 2 : 1;
-      this.expect = 'term';
-      return undefined;
-    }
-    if ((sigil === '%' || sigil === '*') && this.expect === 'either') {
-      // After a bare word or a `}` perl may read `%` and `*` as modulo and multiply: `time % 2`, `$h{a} * 3`.
-      return 'unknown';
-    }
-    // perl allows blanks after a sigil: `@ {...}` is `@{...}`.
-    const rest = this.code.slice(this.index + 1).trimStart();
-    if (sigil === '&' || rest.startsWith('{') || /^\$[\w{$:]/.test(rest) || (sigil === '$' && /^#[{$]/.test(rest))) {
-      return 'runs';
-    }
-    if (/\s/.test(next)) {
-      // A comment may stand between a sigil and its name.
-      return 'unknown';
-    }
-    const name = /^(?:#?(?:\^\w|\d+|(?:::)*[A-Za-z_]\w*(?:::\w*)*|::)|.)/s.exec(rest)?.[0] ?? '';
-    if (/^'\w/.test(rest) || (sigil !== '$' && /^[`'"]/.test(name))) {
-      // `$'x` is `$::x` by the old separator. Only `$` takes a backtick or a quote as its name (`$``, `$'`); the
-      // reading guesses none for another sigil.
-      return 'unknown';
-    }
-    if (sigil === '$' && name === '#') {
-      // `$#+` and `$#-` are the last index of `@+` and `@-`; a bare `$#` is an old variable.
-      return 'unknown';
-    }
-    this.index = this.code.length - rest.length + name.length;
-    // A variable after a word, with a blank after it, may be the word's file handle, so a term may follow it.
-    this.expect = afterWord && sigil === '$' && /\s/.test(this.code[this.index] ?? '') ? 'either' : 'operator';
-    return this.oldSeparator() ? 'unknown' : /\bARGV\b/.test(name) ? 'runs' : undefined;
+  private take(pattern: RegExp): string | undefined {
+    pattern.lastIndex = this.index;
+    const text = pattern.exec(this.code)?.[0];
+    this.index += text?.length ?? 0;
+    return text;
   }
 
-  /** `->`: a method by name, a subscript, or a call through a reference, which may run anything. */
-  private arrow(): PerlReading | undefined {
-    this.index += 2;
-    const rest = this.code.slice(this.index).trimStart();
-    if (/^[[{]/.test(rest)) {
-      this.expect = 'term';
-      return undefined;
-    }
-    if (/^[A-Za-z_]/.test(rest)) {
-      const name = /^\w+(?:::\w*)*/.exec(rest)?.[0] ?? '';
-      this.index = this.code.length - rest.length + name.length;
-      this.expect = 'operator';
-      return this.oldSeparator() ? 'unknown' : undefined;
-    }
-    return 'runs';
+  private becomes(state: State, last: string): true {
+    this.state = state;
+    this.last = last;
+    return true;
   }
 
-  /** True at the old package separator after a name: `Foo'bar` and `$x'y` are `Foo::bar` and `$x::y` to perl. */
-  private oldSeparator(): boolean {
-    return this.code[this.index] === "'" && /[A-Za-z_]/.test(this.code[this.index + 1] ?? '');
+  private begins(bracket: Bracket, state: State, last: string): true {
+    this.open.push(bracket);
+    return this.becomes(state, last);
   }
 
-  /** A bare word: a quoted body, a word that runs something, or a name. */
-  private word(): PerlReading | undefined {
-    const { code } = this;
-    const start = this.index;
-    const word = /^[A-Za-z_]\w*(?:::\w*)*/.exec(code.slice(start))?.[0] ?? '';
-    this.index += word.length;
-    if (this.oldSeparator()) {
-      return 'unknown';
+  /** Whether a term may stand here. */
+  private operand(): boolean {
+    return this.state === 'start' || this.state === 'term' || this.state === 'function';
+  }
+
+  /** Whether a term just ended, so an operator may follow. */
+  private ended(): boolean {
+    return this.state === 'value' || this.state === 'loose';
+  }
+
+  /** A variable's name; false for one perl acts on, which may open a file or run a name as code. */
+  private variable(pattern: RegExp): boolean {
+    const name = this.take(pattern);
+    if (name !== undefined && ACTED_ON.test(name)) {
+      this.stop = 'runs';
+      return false;
     }
-    const last = word.split('::').at(-1) ?? word;
-    if (/^x(?:\d|$)/.test(word) && this.expect === 'operator') {
-      // `x` repeats after a term, and the digits it runs into are a number: `$y x3./2`.
-      this.index = start + 1;
-      this.expect = 'term';
-      return undefined;
+    return name !== undefined;
+  }
+
+  private scalar(): boolean {
+    if ((!this.operand() && this.state !== 'declared') || !this.variable(SCALAR)) {
+      return false;
     }
-    if (/^x\d/.test(word) && this.expect === 'either') {
-      return 'unknown';
-    }
-    this.afterWord = true;
-    if (RUNNERS.has(last) || /^(?:ARGV|format)$/.test(last)) {
-      return 'runs';
-    }
-    if (!word.includes('::') && QUOTE_WORDS.has(word)) {
-      const rest = code.slice(this.index);
-      const before = code.slice(0, start).trimEnd();
-      if (/^\s*=>/.test(rest)) {
-        this.expect = 'operator';
-        return undefined;
+    this.subscripted = /\w/.test(this.code[this.index - 1] ?? '');
+    // A variable right after a function may be its file handle, so a term may follow it: `print $fh /x/`.
+    return this.becomes(this.state === 'function' || this.state === 'declared' ? 'loose' : 'value', '$');
+  }
+
+  private string(delimiter: string): boolean {
+    const body = this.operand() ? this.body(delimiter, delimiter) : undefined;
+    return body !== undefined && (delimiter === "'" || STRING_TEXT.test(body)) && this.becomes('value', 'string');
+  }
+
+  /** A `{` or `[`: a subscript right after a variable, or the block of a condition or of `map`, `grep` or `sort`. */
+  private opens(char: '{' | '[', subscripted: boolean): boolean {
+    if (subscripted) {
+      this.subscripted = true;
+      if (this.take(/\{[A-Za-z_]\w*\}/y) !== undefined) {
+        return this.becomes('loose', 'subscript');
       }
-      if (before.endsWith('-') || /\b(?:sub|package)$/.test(before) || (before.endsWith('{') && /^\s*\}/.test(rest))) {
-        // A file test such as `-s $f`, a name such as `sub s`, or a hash key such as `$h{s}`: not a body.
-        return 'unknown';
-      }
-      return this.quoteWord(word);
+      this.subscripted = false;
+      this.index += 1;
+      return this.begins(char, 'term', 'subscript');
     }
-    this.expect = TERM_WORDS.has(word) ? 'term' : 'either';
-    return undefined;
+    const list = this.state === 'function' && LIST_BLOCKS.has(this.last);
+    if (char === '[' || (!list && this.last !== 'condition)')) {
+      return false;
+    }
+    this.index += 1;
+    return this.begins(list ? 'list' : 'block', 'start', '{');
   }
 
-  /** The body of `q`, `qq`, `qw`, `qr`, `m`, `s`, `tr`, `y` or `qx` and its flags. */
-  private quoteWord(word: string): PerlReading | undefined {
-    const { code } = this;
-    const spaced = /^\s/.test(code.slice(this.index));
-    this.index += (/^\s*/.exec(code.slice(this.index))?.[0] ?? '').length;
-    const delimiter = code[this.index] ?? '';
-    if (delimiter === '' || /[\w\s]/.test(delimiter) || (spaced && delimiter === '#')) {
-      return 'unknown';
+  private paren(): boolean {
+    if (this.ended()) {
+      return false;
     }
-    const first = this.body(delimiter);
-    if (first === undefined) {
-      return 'unknown';
+    this.index += 1;
+    const condition = this.state === 'term' && CONDITIONS.has(this.last);
+    const loop = condition && this.last.startsWith('for');
+    // A function's parentheses change nothing of what its first argument may be: `print($fh /x/)`.
+    const state = this.state === 'function' ? 'function' : 'term';
+    return this.begins(loop ? 'loop' : condition ? 'condition' : 'paren', state, '(');
+  }
+
+  private closes(char: '}' | ']' | ')'): boolean {
+    const bracket = this.open.pop();
+    if (bracket === undefined || this.state === 'declared') {
+      return false;
     }
-    const bodies = [first];
+    this.index += 1;
+    switch (bracket) {
+      case 'paren':
+        return char === ')' && this.becomes('value', ')');
+      case 'condition':
+      case 'loop':
+        return char === ')' && this.becomes('value', 'condition)');
+      case '[':
+      case '{':
+        this.subscripted = true;
+        return char === CLOSERS[bracket] && this.ended() && this.becomes('loose', 'subscript');
+      case 'block':
+        return char === '}' && this.becomes('start', '}');
+      case 'list':
+        return char === '}' && this.becomes('function', 'list}');
+    }
+  }
+
+  private statementEnd(): boolean {
+    const bracket = this.open.at(-1);
+    if (this.state === 'declared' || !(bracket === undefined || bracket === 'block' || bracket === 'list' || bracket === 'loop')) {
+      return false;
+    }
+    this.index += 1;
+    return this.becomes('start', ';');
+  }
+
+  private operator(char: string, subscripted: boolean): boolean {
+    if (char === '-' && this.code[this.index + 1] === '>') {
+      this.subscripted = true;
+      return subscripted && this.take(/->(?=[[{])/y) !== undefined;
+    }
+    const doubled = this.take(/\+\+|--/y);
+    if (doubled !== undefined) {
+      if (this.ended()) {
+        // After a variable it ends it, and leaves what may follow as it was.
+        return subscripted && this.becomes(this.state, doubled);
+      }
+      return this.state !== 'function' && this.operand() && this.code[this.index] === '$' && this.becomes('term', doubled);
+    }
+    if (this.ended()) {
+      const operator = this.take(SAFE_OPERATOR) ?? (this.state === 'value' ? this.take(VALUE_OPERATOR) : undefined) ?? this.take(/,/y);
+      return operator !== undefined && this.becomes('term', operator);
+    }
+    if (char === '/') {
+      return this.pattern();
+    }
+    if (char === ',') {
+      return this.state === 'function' && this.take(/,/y) !== undefined && this.becomes('term', ',');
+    }
+    if (char === '%') {
+      return HASH_AFTER.has(this.last) && this.variable(HASH) && this.becomes('loose', '%');
+    }
+    if (char === '<') {
+      return LINE_AFTER.has(this.last) && this.take(/<(?:STDIN|\$[A-Za-z_]\w*)>/y) !== undefined && this.becomes('value', '<>');
+    }
+    if (char === '!') {
+      return this.operand() && this.take(/!(?![=~])/y) !== undefined && this.becomes('term', '!');
+    }
+    return (this.state === 'term' || this.last === '(') && this.take(/-(?=[\d$])/y) !== undefined && this.becomes('term', '-');
+  }
+
+  private word(): boolean {
+    if (this.state === 'start' && this.take(/for(?:each)?[ \t]+(?:my[ \t]+)?\$[A-Za-z_]\w*[ \t]*\(/y) !== undefined) {
+      return this.begins('loop', 'term', '(');
+    }
+    const word = this.take(WORD);
+    if (word === undefined) {
+      return false;
+    }
+    if (RUNNERS.has(word) || word === 'ARGV') {
+      this.stop = 'runs';
+      return false;
+    }
+    const { state, last } = this;
+    if (/^[ \t]*=>/.test(this.code.slice(this.index))) {
+      return (last === '(' || last === ',') && this.operand() && this.becomes('value', 'string');
+    }
+    if (QUOTE_WORDS.has(word)) {
+      return this.operand() && QUOTE_AFTER.has(last) && this.quoteWord(word);
+    }
+    if (FUNCTIONS.has(word)) {
+      return this.operand() && this.becomes('function', word);
+    }
+    if (CONDITIONS.has(word) || (word === 'elsif' && state === 'start' && last === '}')) {
+      return state !== 'term' && state !== 'declared' && this.becomes('term', word === 'elsif' ? 'if' : word);
+    }
+    if (INFIXES.has(word)) {
+      const follows = this.ended() || (state === 'function' && (word === 'and' || word === 'or'));
+      return follows && this.becomes('term', word);
+    }
+    if (word === 'x') {
+      return this.ended() && /^[ \t]/.test(this.code.slice(this.index)) && this.becomes('term', word);
+    }
+    if (DECLARES.has(word)) {
+      return this.operand() && this.becomes('declared', word);
+    }
+    if (word === 'next' || word === 'last') {
+      return this.operand() && this.becomes('loose', word);
+    }
+    if (word === 'STDERR' || word === 'STDOUT') {
+      return state === 'function' && PRINTERS.has(last) && this.becomes('function', word);
+    }
+    const block = (word === 'else' && last === '}') || word === 'BEGIN' || word === 'END';
+    return block && state === 'start' && this.take(/[ \t\n]*\{/y) !== undefined && this.begins('block', 'start', '{');
+  }
+
+  /** The body of `q`, `qq`, `qw`, `qr`, `m`, `s`, `tr` or `y`, right after the word, and its flags. */
+  private quoteWord(word: string): boolean {
+    const open = this.code[this.index] ?? '';
+    const close = CLOSERS[open];
+    const body = close === undefined ? undefined : this.body(open, close);
+    if (close === undefined || body === undefined) {
+      return false;
+    }
+    let second = '';
     if (word === 's' || word === 'tr' || word === 'y') {
-      let second: string | undefined;
-      if (CLOSERS[delimiter] === undefined) {
-        // The second part shares the first's closing delimiter: step back onto it.
-        this.index -= 1;
-        second = this.body(delimiter);
-      } else {
-        this.index += (/^\s*/.exec(code.slice(this.index))?.[0] ?? '').length;
-        const again = code[this.index] ?? '';
-        second = again === '' || /[\w\s#]/.test(again) ? undefined : this.body(again);
+      // The second part shares the first's delimiter: step back onto it, or read the next pair.
+      this.index -= open === close ? 1 : 0;
+      const found = this.code[this.index] === open ? this.body(open, close) : undefined;
+      if (found === undefined) {
+        return false;
       }
-      if (second === undefined) {
-        return 'unknown';
-      }
-      bodies.push(second);
+      second = found;
     }
-    const flags = this.flags(word);
-    if (word === 'qx') {
-      return 'runs';
+    switch (word) {
+      case 'm':
+      case 'qr':
+        return PATTERN_TEXT.test(body) && this.flags(/[gims]*(?!\w)/y);
+      case 's':
+        // With `/e` the second part is code.
+        return PATTERN_TEXT.test(body) && STRING_TEXT.test(second) && this.flags(/[gimsr]*(?!\w)/y);
+      case 'tr':
+      case 'y':
+        return this.flags(/[cdsr]*(?!\w)/y);
+      default:
+        return (word !== 'qq' || STRING_TEXT.test(body)) && this.flags(/(?!\w)/y);
     }
-    // With `/e` the replacement is code; `tr`, `y`, `q` and `qw` interpolate nothing.
-    const interpolated = !/^(?:tr|y|q|qw)$/.test(word) && bodies.some((body) => STRING_CODE.test(unescaped(body)));
-    if (flags === undefined || (word === 's' && flags.includes('e')) || interpolated) {
-      return 'unknown';
-    }
-    this.expect = 'operator';
-    return undefined;
   }
 
-  /**
-   * The flags after a quoted body: none after `q`, `qq` and `qw`, and only their own after `tr` and `y`, so the next
-   * letters are a word (`q(a)x 3`). Undefined for letters a pattern does not take, which perls read differently.
-   */
-  private flags(word: string): string | undefined {
-    const pattern = word === 'm' || word === 'qr' || word === 's';
-    const taken = pattern ? /^[A-Za-z]*/ : word === 'tr' || word === 'y' ? /^[cdsr]*/ : /^/;
-    const flags = taken.exec(this.code.slice(this.index))?.[0] ?? '';
-    this.index += flags.length;
-    return !pattern || (word === 's' ? /^[msixpodualngcer]*$/ : /^[msixpodualngc]*$/).test(flags) ? flags : undefined;
+  private pattern(): boolean {
+    const body = this.operand() && PATTERN_AFTER.has(this.last) ? this.body('/', '/') : undefined;
+    return body !== undefined && PATTERN_TEXT.test(body) && this.flags(/[gims]*(?!\w)/y);
   }
 
-  /** A `/`: a pattern where a term comes, a division or `//` after one; unknown where perl could read either. */
-  private slash(): PerlReading | undefined {
-    if (this.expect === 'operator') {
-      this.index += this.code[this.index + 1] === '/' ? 2 : 1;
-      this.expect = 'term';
-      return undefined;
-    }
-    if (this.expect === 'either') {
-      return 'unknown';
-    }
-    const body = this.body('/');
-    if (body === undefined || STRING_CODE.test(unescaped(body))) {
-      return 'unknown';
-    }
-    if (this.flags('m') === undefined) {
-      return 'unknown';
-    }
-    this.expect = 'operator';
-    return undefined;
-  }
-
-  /** A `<`: `<FH>`, `<$fh>` or `<>` where a term comes, an operator after one; unknown for anything else. */
-  private angle(next: string): PerlReading | undefined {
-    const rest = this.code.slice(this.index);
-    if (this.expect === 'either') {
-      return 'unknown';
-    }
-    if (this.expect === 'term') {
-      // Any other `<...>` is a file pattern, which interpolates as a string does.
-      const handle = /^(?:<<>>|<\$?[\w:]*>)/.exec(rest)?.[0];
-      if (handle === undefined) {
-        return 'unknown';
-      }
-      this.index += handle.length;
-      this.expect = 'operator';
-      return undefined;
-    }
-    this.index += next === '<' ? 2 : 1;
-    this.expect = 'term';
-    return undefined;
+  /** The flags after a quoted body; false for any others, which perls read differently. */
+  private flags(allowed: RegExp): boolean {
+    return this.take(allowed) !== undefined && this.becomes('value', 'quote');
   }
 
   /**
    * The text between the delimiter at the reading's place and its close, which a backslash escapes; bracket
    * delimiters nest. Leaves the place after the close. Undefined when it never closes.
    */
-  private body(open: string): string | undefined {
+  private body(open: string, close: string): string | undefined {
     const { code } = this;
-    const close = CLOSERS[open] ?? open;
     let depth = 0;
     for (let index = this.index + 1; index < code.length; index += 1) {
       const char = code[index];
@@ -410,12 +494,4 @@ class PerlReader {
     }
     return undefined;
   }
-}
-
-/** The closing delimiter of each bracket pair. */
-const CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}', '<': '>' };
-
-/** A body with each escaped character blanked, so `\$x{` is no subscript. */
-function unescaped(body: string): string {
-  return body.replace(/\\[\s\S]/g, '  ');
 }
