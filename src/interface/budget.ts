@@ -117,8 +117,8 @@ export interface BudgetBody {
 }
 
 /**
- * What the document takes of the week's reading (`WeekReading`, src/budget/week.ts, which fits it as it is). The
- * budget's own files are not imported: what they import reads the disk, which this folder may not.
+ * What the document takes of the week's reading (`WeekReading`, src/budget/week.ts, which fits it as it is but
+ * `teamDay`). The budget's own files are not imported: what they import reads the disk, which this folder may not.
  */
 export interface BudgetWeekInput {
   readonly reset: number | undefined;
@@ -132,7 +132,7 @@ export interface BudgetWeekInput {
   readonly pace: { readonly linePct: number; readonly gapPts: number; readonly state: BudgetPaceState } | undefined;
   readonly allowancePct: number | undefined;
   readonly plannedPct: number | undefined;
-  readonly teamDay: { readonly usedPct: number; readonly pacePct: number; readonly pastLimit?: unknown } | undefined;
+  readonly teamDay: { readonly usedPct: number; readonly pacePct: number; readonly pastLimit: boolean } | undefined;
   readonly forecast: { readonly endPct: number; readonly fullAt: number | undefined } | undefined;
 }
 
@@ -229,7 +229,7 @@ function servedToday(week: BudgetWeekInput): ServedBudgetToday {
     allowancePct: week.allowancePct ?? null,
     usedPct: week.teamDay?.usedPct ?? null,
     pacePct: week.teamDay?.pacePct ?? null,
-    pastLimit: week.teamDay?.pastLimit !== undefined,
+    pastLimit: week.teamDay?.pastLimit ?? false,
   };
 }
 

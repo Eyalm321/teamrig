@@ -4,8 +4,9 @@ import { readFolderFiveHour } from '../../budget/five-hour-summary.ts';
 import { OUTSIDE_ID, outsideUsageDir } from '../../budget/measure.ts';
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { peekTeamWeekOf } from '../../budget/team-week.ts';
+import type { WeekReading } from '../../budget/week.ts';
 import { MS_PER_DAY, MS_PER_WEEK } from '../../core/time.ts';
-import { budgetBody, type BudgetTeamInput, type FiveHourInput } from '../../interface/index.ts';
+import { budgetBody, type BudgetTeamInput, type BudgetWeekInput, type FiveHourInput } from '../../interface/index.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { isActive } from '../../register/stats.ts';
 import { accountWeekOn } from '../account-teams.ts';
@@ -87,9 +88,15 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now);
       const forecast = fold === undefined ? undefined : fiveHourForecast(fold);
       const fiveHour: FiveHourInput | undefined = fold === undefined ? undefined : { fold, forecast, warn: fiveHourWarns(fold, forecast, budget) };
-      return { body: budgetBody({ ...off, enabled: true, week, classes, held, fiveHour }), problems: [...problems, ...register.problems] };
+      return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week), classes, held, fiveHour }), problems: [...problems, ...register.problems] };
     },
   };
+}
+
+/** The week as the document takes it: today served past the limit or not, never what the limit's pool holds. */
+function weekInputOf(week: WeekReading): BudgetWeekInput {
+  const { teamDay } = week;
+  return { ...week, teamDay: teamDay === undefined ? undefined : { usedPct: teamDay.usedPct, pacePct: teamDay.pacePct, pastLimit: teamDay.pastLimit !== undefined } };
 }
 
 /**
