@@ -1,7 +1,7 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endOf } from '../core/shell-end.ts';
@@ -215,7 +215,40 @@ describe('nodeShellRunner idle stop (#1532)', () => {
       signals.emit('SIGTERM');
     }
     const { end } = await run;
-    assert.deepEqual(end, grouped ? { kind: 'signal', signal: 'SIGKILL' } : { kind: 'idle', silentMs: 3_000 });
+    assert.deepEqual(end, grouped ? { kind: 'signal', signal: 'SIGTERM' } : { kind: 'idle', silentMs: 3_000 });
     assert.deepEqual(listening(), [0, 0, 0]);
+  });
+
+  /** A program that runs a step as `teamrig queue` does: the real step runner, its step a group of its own, stopped on a signal. */
+  const queueing = (pidFile: string): string =>
+    script(
+      'queueing.mjs',
+      `import { nodeStepRunner } from ${JSON.stringify(new URL('../delivery/steps.ts', import.meta.url).href)};
+import { stopOnSignal } from ${JSON.stringify(new URL('../core/ending-signals.ts', import.meta.url).href)};
+const onSignal = stopOnSignal(process, process.platform);
+process.stdout.write('running: test\\n');
+const end = await nodeStepRunner(process.platform).run({ command: ${JSON.stringify(`sleep 600 & echo $! > '${pidFile}'; wait`)}, cwd: process.cwd(), env: process.env, timeoutMs: 600_000, stop: onSignal.stop });
+process.exitCode = end.kind === 'stopped' ? 1 : 0;
+`,
+    );
+
+  const posix = { skip: process.platform === 'win32' ? 'a Windows step runs in no group of its own' : false };
+
+  it('ends a queued step with the run, though the step runs in a process group of its own', posix, async () => {
+    const pidFile = join(DIR, 'queued-step.pid');
+    const idleMs = 10_000;
+    const { end } = await nodeShellRunner({ cpu: calm }).run({ command: queueing(pidFile), cwd: DIR, env: ENV, idleMs });
+    assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(pid > 0);
+    assert.equal(await gone(pid, 5_000), true, "the queued step's own process is ended with the run");
+  });
+
+  it('kills a group that ignores SIGTERM once the grace is over', posix, async () => {
+    const command = script('stubborn.mjs', "process.on('SIGTERM', () => {});\nprocess.stdout.write(`pid ${process.pid}\\n`);\nsetInterval(() => {}, 1000);\n");
+    const idleMs = 10_000;
+    const { end, output } = await nodeShellRunner({ cpu: calm, termGraceMs: 300 }).run({ command, cwd: DIR, env: ENV, idleMs });
+    assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+    assert.equal(await gone(Number(/pid (\d+)/.exec(output)?.[1]), 5_000), true);
   });
 });

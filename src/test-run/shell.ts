@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
+import { ENDING_SIGNALS, type SignalSource } from '../core/ending-signals.ts';
 import type { Env } from '../core/home.ts';
+import { errorCode } from '../core/guards.ts';
 import { endOf, type ShellEnd } from '../core/shell-end.ts';
-import { nodeTreeKill, type TreeKill } from '../delivery/tree-kill.ts';
+import { nodeTreeKill, type HeldProcess, type TreeKill } from '../delivery/tree-kill.ts';
 import { posixQuote } from '../open/quote.ts';
 import { silenceHostCpu, watchSilence, type SilenceHostCpu } from './silence.ts';
 
@@ -43,6 +45,14 @@ export interface ShellRunner {
 
 /** How long the run still reads output after the command itself ended, before it takes the pipe as held by an orphan. */
 export const HELD_OUTPUT_GRACE_MS = 2_000;
+
+/**
+ * How long a POSIX group that got SIGTERM may take to end before it gets SIGKILL: enough for a `teamrig queue` in it to
+ * end its step, which runs in a group of its own that the group's signals never reach.
+ */
+export const TERM_GRACE_MS = 5_000;
+/** How often the grace looks whether the group is gone. */
+const TERM_POLL_MS = 50;
 
 /** Characters a POSIX shell reads as plain text; a word with any other is single-quoted. */
 const POSIX_PLAIN = /^[\w@%+=:,./-]+$/;
@@ -105,39 +115,65 @@ function cmdWord(word: string): string {
   return word !== '' && !CMD_SPECIAL.test(word) ? word : `"${word.replaceAll('"', '\\"')}"`;
 }
 
-/** The signals that end this process from outside: Ctrl-C, a kill, and the terminal that started it closing. */
-const ENDING_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-
-/** Where the runner hears this process being ended, so it can end the command's group too: `process`, or a fake. */
-export interface SignalSource {
-  once(signal: NodeJS.Signals, listener: () => void): unknown;
-  off(signal: NodeJS.Signals, listener: () => void): unknown;
-}
-
 /** What the real shell runs with; each part defaults to the real one, and tests swap in fakes. */
 export interface NodeShellOptions {
   /** How long after the command exits a process it started may hold its output open before the run stops reading (#719). */
   readonly graceMs?: number;
+  /** How long after SIGTERM a POSIX group gets SIGKILL; default `TERM_GRACE_MS`. */
+  readonly termGraceMs?: number;
   readonly platform?: NodeJS.Platform;
   readonly kill?: TreeKill;
   readonly cpu?: SilenceHostCpu;
   readonly signals?: SignalSource;
 }
 
+/** A POSIX kill that sends the held process's group SIGTERM, and `kill`s it only when it is still there `graceMs` later. */
+function termFirst(kill: TreeKill, graceMs: number): TreeKill {
+  return async (held) => {
+    if (!signalGroup(held, 'SIGTERM')) {
+      return;
+    }
+    const until = Date.now() + graceMs;
+    while (Date.now() < until) {
+      await new Promise((done) => setTimeout(done, TERM_POLL_MS));
+      if (!signalGroup(held, 0)) {
+        return;
+      }
+    }
+    await kill(held);
+  };
+}
+
+/** Sends the held process's group `signal` (0 only looks); whether the group is still there. */
+function signalGroup(held: HeldProcess, signal: NodeJS.Signals | 0): boolean {
+  if (held.pid === undefined) {
+    return false;
+  }
+  try {
+    process.kill(-held.pid, signal);
+    return true;
+  } catch (error) {
+    // EPERM: a process of the group may not be signalled (macOS says so of one that ended and is not reaped yet).
+    return errorCode(error) === 'EPERM';
+  }
+}
+
 /**
  * The real shell: Node's `spawn` with `shell: true`, stdin closed, stdout and stderr read as they come. A command that
  * prints nothing for its `idleMs` is killed with every process it started, a busy host stretching the limit as in the
  * coverage gate. On POSIX it runs as its own process group so that kill ends the whole tree; a group the terminal no
- * longer signals is killed here when this process gets SIGINT, SIGTERM or SIGHUP (Ctrl-C, a kill, its terminal
- * closing). A SIGKILL to this process cannot be caught: it leaves the group running with no watch to stop it, as it
- * leaves a queue step's.
+ * longer signals is ended here when this process gets SIGINT, SIGTERM or SIGHUP (Ctrl-C, a kill, its terminal
+ * closing). The group gets SIGTERM first and SIGKILL after a grace (`TERM_GRACE_MS`), so a `teamrig queue` in it ends
+ * its step's tree too, which runs in a group of its own. A SIGKILL to this process cannot be caught: it leaves the
+ * group running with no watch to stop it, as it leaves a queue step's.
  * When the command exits while a process it started still holds a pipe, it stops reading `graceMs` later and ends
  * with the command's own end, `heldOpen` set (#719).
  */
 export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
   const platform = options.platform ?? process.platform;
   const graceMs = options.graceMs ?? HELD_OUTPUT_GRACE_MS;
-  const kill = options.kill ?? nodeTreeKill(platform);
+  const treeKill = options.kill ?? nodeTreeKill(platform);
+  const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS);
   const cpu = options.cpu ?? silenceHostCpu();
   const signals = options.signals ?? process;
   const grouped = platform !== 'win32';
