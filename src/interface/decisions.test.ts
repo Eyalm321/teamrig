@@ -107,6 +107,12 @@ describe('decisionsBody', () => {
     assert.doesNotMatch(JSON.stringify(body), /someone|steps[\\/]/, 'no part of a run path but its file name is served');
   });
 
+  it('serves no run for a card whose run path names no file', () => {
+    const bare = ownerWait('T7', '2030-01-08T09:00:00.000Z', { card: { ...TEST_OWNER_CARD, run: '\\\\/' } });
+    const [row] = bodyOf(batchOf([registerOf([bare])])).pending;
+    assert.equal(row?.card?.run, null);
+  });
+
   it("serves the sha256 of the run file's own audit, never another file's audit on the task", () => {
     const run = '/home/someone/steps/grant.sh';
     const own = { path: run, sha256: 'ab'.repeat(32), by: 'security', at: '2030-01-08T08:00:00.000Z' };
