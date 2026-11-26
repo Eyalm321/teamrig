@@ -172,13 +172,13 @@ async function programWrites(
       return keyValueWrites(texts, input, read);
     case 'sql-command': {
       const sql = [...optionValues(texts, ['-c', '--command']), ...(await readAll(optionValues(texts, ['-f', '--file']), read)), ...input];
-      return sql.flatMap(sqlWritesIn);
+      return sql.flatMap((text) => sqlWritesIn(text, 'psql'));
     }
     case 'sql-execute':
-      return [...optionValues(texts, ['-e', '--execute']), ...input].flatMap(sqlWritesIn);
+      return [...optionValues(texts, ['-e', '--execute']), ...input].flatMap((text) => sqlWritesIn(text, 'mysql'));
     case 'sql-database-file': {
       const database = skipOptions(texts, 0, SQLITE_VALUED);
-      return [...texts.slice(database + 1), ...optionValues(texts, ['-cmd']), ...input].flatMap(sqlWritesIn);
+      return [...texts.slice(database + 1), ...optionValues(texts, ['-cmd']), ...input].flatMap((text) => sqlWritesIn(text, 'sqlite'));
     }
   }
 }
