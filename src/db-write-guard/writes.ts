@@ -164,12 +164,12 @@ async function writesOfRun(run: ProgramRun, runs: readonly ProgramRun[], context
 /**
  * How a program takes its code: the team's own entry first, so a team can read a built-in name its own way. A shape
  * says how the words carry SQL, not how the server lexes it (DuckDB takes a database file, then PostgreSQL-like SQL),
- * so the SQL of a team's program gets every dialect's readings.
+ * so the SQL of a team's program skips no comment.
  */
 function readingOf(name: string, programs: readonly DbWriteProgram[]): ProgramReading | undefined {
   const own = programs.find((program) => programName(program.name) === name);
   if (own !== undefined) {
-    return { shape: own.reads, sql: 'any' };
+    return { shape: own.reads, sql: 'unknown' };
   }
   const builtIn = BUILT_IN_PROGRAMS.find((program) => programName(program.name) === name);
   return builtIn === undefined ? undefined : { shape: builtIn.reads, sql: builtIn.sql };

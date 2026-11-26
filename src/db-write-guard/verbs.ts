@@ -102,10 +102,11 @@ export function luaWritesIn(script: string): string[] {
 }
 
 /**
- * The SQL client a text goes to, which sets how its quotes, comments and backslash commands are read. `any` is a
- * program whose server's dialect is unknown, such as one a team lists: it gets every client's readings.
+ * The SQL client a text goes to, which sets how its quotes, comments and backslash commands are read. `unknown` is a
+ * program whose server's dialect the guard does not know, such as one a team lists: its text is matched whole,
+ * comments included, since a server that quotes its own way may run what the three known ones read as a comment.
  */
-export type SqlClient = 'psql' | 'mysql' | 'sqlite' | 'any';
+export type SqlClient = 'psql' | 'mysql' | 'sqlite' | 'unknown';
 
 /** How one setting of a server reads the quotes and comments of a SQL text. */
 interface SqlReading {
@@ -129,7 +130,7 @@ interface SqlReading {
  * Each client's readings, each tried in turn: a comment is skipped only where every reading agrees the text is one,
  * so a setting that reads a quote or comment its own way can hide no write it runs.
  */
-const KNOWN_SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'any'>, readonly SqlReading[]>> = {
+const SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'unknown'>, readonly SqlReading[]>> = {
   psql: [false, true].map((backslashEscapes) => ({
     backslashEscapes, nestedComments: true, backticks: false, brackets: false, postgres: true, dashNeedsSpace: false, psqlCommands: true,
   })),
@@ -139,11 +140,6 @@ const KNOWN_SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'any'>, readonly Sq
   sqlite: [{
     backslashEscapes: false, nestedComments: false, backticks: true, brackets: true, postgres: false, dashNeedsSpace: false, psqlCommands: false,
   }],
-};
-
-const SQL_READINGS: Readonly<Record<SqlClient, readonly SqlReading[]>> = {
-  ...KNOWN_SQL_READINGS,
-  any: Object.values(KNOWN_SQL_READINGS).flat(),
 };
 
 /** A block comment a server runs: MySQL's `/*!` and MariaDB's `/*M!`. */
@@ -274,6 +270,9 @@ function psqlPrint(sql: string, at: number): boolean {
  * comment, or in the text a psql `\echo` prints, names nothing; a write any of the client's readings runs counts.
  */
 export function sqlWritesIn(sql: string, client: SqlClient): string[] {
+  if (client === 'unknown') {
+    return [...new Set(namesOf(sql, SQL_WRITE, (keyword) => keyword.toUpperCase()))];
+  }
   const found = new Set<string>();
   for (const reading of SQL_READINGS[client]) {
     for (const name of namesOf(sqlRunText(sql, reading), SQL_WRITE, (keyword) => keyword.toUpperCase())) {
