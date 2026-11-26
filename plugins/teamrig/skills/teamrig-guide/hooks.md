@@ -781,7 +781,7 @@ writes, naming the counts or preview to show the owner first:
   the next backslash or backquote, is no write; one in a string (`\gexec` runs it), a dollar-quoted body or a block
   comment MySQL or MariaDB runs (`/*! */`, `/*M! */`) still is. Each client's comments and quotes are read its own
   way (MySQL's `--` needs a blank after it, only PostgreSQL nests block comments), with backslash escapes both on
-  and off;
+  and off; the SQL of a program the team lists below is read every one of these ways, since its shape names no server;
 - **a database program the team names**: `dbWriteGuard.programs` lists each by its `name` and the shape it `reads`
   its code in:
   - `document-shell`: `--eval` code, `-f` files and a script file named as a word (`fix.js`), calling a method that
