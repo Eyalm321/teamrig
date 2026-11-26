@@ -355,6 +355,16 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('asks about a perl one-liner that may reach a variable through a name in a string (#1426)', () => {
+    expectRows([
+      ["perl -e '$x = \"ARGV\"; $x->[0] = \"`git push origin main`|\"; $y = <$x>'", 'ask', 'doubt'],
+      ["perl -ne 'BEGIN { $x = \"ARGV\"; $x->[0] = \"`git push origin main`|\" }' f", 'ask', 'doubt'],
+      ["perl -e '$h{a} = \"ARGV\"; $h{a}[0] = \"`git push origin main`|\"'", 'ask', 'doubt'],
+      // One subscript and its increment stay plain code.
+      ["perl -ne '$n{$_}++; print \"`git push origin main`\"' f", 'allow'],
+    ]);
+  });
+
   it('asks about a perl one-liner whose backticks stand where perl reads code and a looser reading reads text (#1426)', () => {
     expectRows([
       // A `++` or `--` after a term, so the `/` divides.
