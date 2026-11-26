@@ -168,8 +168,12 @@ class PerlReader {
   private last = '';
   /** Whether a blank stands before this token. */
   private spaced = false;
-  /** Whether a subscript, `++` or `--` may follow directly: after a variable or a subscript. */
-  private subscripted = false;
+  /**
+   * What stands right before this token, for what may follow it directly: a subscript only after a variable, `++` or
+   * `--` after a variable or its one subscript. A subscript after a subscript, like an arrow, may take a name from a
+   * string and reach a variable no token names (`$h{a}[0]` with `$h{a} = "ARGV"`), so the reading has no rule for it.
+   */
+  private after: '' | 'variable' | 'subscript' = '';
   private readonly open: Bracket[] = [];
   private stop: PerlReading = 'unknown';
 
@@ -184,16 +188,16 @@ class PerlReader {
       if (char === undefined) {
         return this.open.length === 0 ? 'none' : 'unknown';
       }
-      const subscripted = this.subscripted && !this.spaced;
-      this.subscripted = false;
-      if (!this.token(char, subscripted)) {
+      const follows = this.spaced ? '' : this.after;
+      this.after = '';
+      if (!this.token(char, follows)) {
         return this.stop;
       }
     }
   }
 
   /** Reads one token; false where the reading ends. */
-  private token(char: string, subscripted: boolean): boolean {
+  private token(char: string, follows: PerlReader['after']): boolean {
     if (char === '=' && (this.index === 0 || this.code[this.index - 1] === '\n')) {
       // A POD block: perl skips it up to `=cut`.
       return false;
@@ -219,7 +223,7 @@ class PerlReader {
         return this.operand() && this.variable(ARRAY) && this.becomes('loose', '@');
       case '{':
       case '[':
-        return this.opens(char, subscripted);
+        return this.opens(char, follows === 'variable');
       case '(':
         return this.paren();
       case '}':
@@ -229,7 +233,7 @@ class PerlReader {
       case ';':
         return this.statementEnd();
       default:
-        return this.operator(char, subscripted);
+        return this.operator(char, follows !== '');
     }
   }
 
@@ -275,7 +279,7 @@ class PerlReader {
     if ((!this.operand() && this.state !== 'declared') || !this.variable(SCALAR)) {
       return false;
     }
-    this.subscripted = /\w/.test(this.code[this.index - 1] ?? '');
+    this.after = /\w/.test(this.code[this.index - 1] ?? '') ? 'variable' : '';
     // A variable right after a function may be its file handle, so a term may follow it: `print $fh /x/`.
     return this.becomes(this.state === 'function' || this.state === 'declared' ? 'loose' : 'value', '$');
   }
@@ -286,13 +290,12 @@ class PerlReader {
   }
 
   /** A `{` or `[`: a subscript right after a variable, or the block of a condition or of `map`, `grep` or `sort`. */
-  private opens(char: '{' | '[', subscripted: boolean): boolean {
-    if (subscripted) {
-      this.subscripted = true;
+  private opens(char: '{' | '[', subscript: boolean): boolean {
+    if (subscript) {
       if (this.take(/\{[A-Za-z_]\w*\}/y) !== undefined) {
+        this.after = 'subscript';
         return this.becomes('loose', 'subscript');
       }
-      this.subscripted = false;
       this.index += 1;
       return this.begins(char, 'term', 'subscript');
     }
@@ -330,7 +333,7 @@ class PerlReader {
         return char === ')' && this.becomes('value', 'condition)');
       case '[':
       case '{':
-        this.subscripted = true;
+        this.after = 'subscript';
         return char === CLOSERS[bracket] && this.ended() && this.becomes('loose', 'subscript');
       case 'block':
         return char === '}' && this.becomes('start', '}');
@@ -348,16 +351,16 @@ class PerlReader {
     return this.becomes('start', ';');
   }
 
-  private operator(char: string, subscripted: boolean): boolean {
+  private operator(char: string, incremented: boolean): boolean {
     if (char === '-' && this.code[this.index + 1] === '>') {
-      this.subscripted = true;
-      return subscripted && this.take(/->(?=[[{])/y) !== undefined;
+      // An arrow may take a name from a string: `$x->[0]` with `$x = "ARGV"` writes @ARGV.
+      return false;
     }
     const doubled = this.take(/\+\+|--/y);
     if (doubled !== undefined) {
       if (this.ended()) {
         // After a variable it ends it, and leaves what may follow as it was.
-        return subscripted && this.becomes(this.state, doubled);
+        return incremented && this.becomes(this.state, doubled);
       }
       return this.state !== 'function' && this.operand() && this.code[this.index] === '$' && this.becomes('term', doubled);
     }
