@@ -39,7 +39,8 @@ describe('readPerl', () => {
       'say for 1..3',
       'print join(",", sort keys %h)',
       'print 10 % 3, 2**3, $a && $b',
-      '$_ = uc; print $F[0], $x->{a}, $x->[1], "a" x 3',
+      '$_ = uc; print $F[0], $h{a}, "a" x 3',
+      '$h{a}++; $x[0]++; $n{$_}--; print "`x`"',
       'print $h{s}, $a[-1], $a[$i + 1]',
       'print "$.: $_" if $. == 3',
       'print "`$x`$y, $x-1 @F; a\\@b \\$5 @ 5$"',
@@ -95,6 +96,23 @@ describe('readPerl', () => {
       'print & $f',
       'print <>',
       'print f 1',
+    ]);
+  });
+
+  it('cannot tell an arrow or a subscript after a subscript, which may take a variable name from a string', () => {
+    expectReadings('unknown', [
+      '$x = "ARGV"; $x->[0] = "echo `x`|"; $y = <$x>',
+      'BEGIN { $x = "ARGV"; $x->[0] = "echo `x`|" }',
+      "BEGIN { $x = 'ARGV'; $x->[0] = 'echo `x`|' }",
+      '$x = "main::ARGV"; $x->[0] = "echo `x`|"; $y = <$x>',
+      '$x = "ARG" . "V"; $x->[0] = q{echo `x`|}; $y = <$x>',
+      '$x = "main::"; $x->{b} = $x->{ARGV}; $b[0] = "echo `x`|"',
+      '$x = "SIG"; $x->{__WARN__} = "CORE::system"; warn "x"',
+      '$h{a} = "ARGV"; $h{a}[0] = "echo `x`|"',
+      '$a[0]{b} = "`x`"',
+      '$x->{k} = "`x`"',
+      '$h{a}{b}++; print "`x`"',
+      '$a[0][1]++; print "`x`"',
     ]);
   });
 
