@@ -101,8 +101,11 @@ export function luaWritesIn(script: string): string[] {
   return namesOf(script, LUA_CALL, (command) => command.toUpperCase()).filter(isKeyValueWrite);
 }
 
-/** The SQL client a text goes to, which sets how its quotes, comments and backslash commands are read. */
-export type SqlClient = 'psql' | 'mysql' | 'sqlite';
+/**
+ * The SQL client a text goes to, which sets how its quotes, comments and backslash commands are read. `any` is a
+ * program whose server's dialect is unknown, such as one a team lists: it gets every client's readings.
+ */
+export type SqlClient = 'psql' | 'mysql' | 'sqlite' | 'any';
 
 /** How one setting of a server reads the quotes and comments of a SQL text. */
 interface SqlReading {
@@ -126,7 +129,7 @@ interface SqlReading {
  * Each client's readings, each tried in turn: a comment is skipped only where every reading agrees the text is one,
  * so a setting that reads a quote or comment its own way can hide no write it runs.
  */
-const SQL_READINGS: Readonly<Record<SqlClient, readonly SqlReading[]>> = {
+const KNOWN_SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'any'>, readonly SqlReading[]>> = {
   psql: [false, true].map((backslashEscapes) => ({
     backslashEscapes, nestedComments: true, backticks: false, brackets: false, postgres: true, dashNeedsSpace: false, psqlCommands: true,
   })),
@@ -136,6 +139,11 @@ const SQL_READINGS: Readonly<Record<SqlClient, readonly SqlReading[]>> = {
   sqlite: [{
     backslashEscapes: false, nestedComments: false, backticks: true, brackets: true, postgres: false, dashNeedsSpace: false, psqlCommands: false,
   }],
+};
+
+const SQL_READINGS: Readonly<Record<SqlClient, readonly SqlReading[]>> = {
+  ...KNOWN_SQL_READINGS,
+  any: Object.values(KNOWN_SQL_READINGS).flat(),
 };
 
 /** A block comment a server runs: MySQL's `/*!` and MariaDB's `/*M!`. */
