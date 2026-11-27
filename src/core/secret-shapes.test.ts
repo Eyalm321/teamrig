@@ -48,6 +48,18 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it('finds a lower-case name that says nothing of a secret under a password or secret key, and lets a capitals name or one naming a secret through', () => {
+    const words = [join('correct', '-horse', '-battery'), join('sunshine', '_2026'), join('blue.ocean', '.morning'), join('4417', '-2093', '-8812')];
+    for (const key of [join('pass', 'word'), join('DB_PASS', 'WORD'), join('client', 'Secret'), 'passwd']) {
+      for (const value of words) {
+        assert.deepEqual(found(join(key, '="', value, '"')), [{ id: 'assigned-secret', value }], `${key} row ${words.indexOf(value)}`);
+      }
+      for (const name of ['DB_PASSWORD_FILE', 'prod_db_password', 'app-api-secrets', 'v2.prod.signing', 'deploy-key2-ci']) {
+        assert.deepEqual(found(join(key, '="', name, '"')), [], `${key} ${name}`);
+      }
+    }
+  });
+
   it('finds a mixed-case, digit-inside or one-word value given to a secret-like key', () => {
     for (const value of [join('Qx7mRt', '_Lp4wZn'), join('3f9a8b7c', '-1d2e-4f5a'), join('SOMEREAD', 'TOKENVALUE')]) {
       assert.deepEqual(found(join('TOK', 'EN="', value, '"')), [{ id: 'assigned-secret', value }], value);
