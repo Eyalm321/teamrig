@@ -207,7 +207,8 @@ names only the secret's shape, says to send its name or the file it is kept in i
 leaked: rotate it. A `password: x` in prose is not stopped, nor a value that only stands in for a secret, judged on
 the value alone: a reference (`${TOKEN}`, `<token>`, `%TOKEN%`), a masked or cut-short value (`*****`, `ab12...`), a
 stand-in word (`changeme`, `your_token`), jwt.io's sample token, RFC 6238's test secret, or a name given to a secret-like key
-(`TOKEN="SOME_READ_TOKEN"`). Nor is a uuid, alone or after its holder's id (`worker-7#<uuid>`), given to a claim, lock,
+(`TOKEN="SOME_READ_TOKEN"`); under a password or secret key a lower-case name passes only when a part of it names a
+secret (`prod_db_password`), as a passphrase of plain words is shaped like a name. Nor is a uuid, alone or after its holder's id (`worker-7#<uuid>`), given to a claim, lock,
 lease or fencing token (`claimToken`, `LOCK_TOKEN`): it marks who holds a claim and grants nothing, and under any other
 name it is still a secret. A real password on `localhost` is still a secret. The hook removes every line of Claude Code's prompt history (`history.jsonl`) and every pasted text (`paste-cache/`) that holds
 the value, and records the stopped prompt in `~/.teamrig/history-clean/pending/`, so each later prompt cleans again
