@@ -73,17 +73,23 @@ const LITERAL_FILE_NAME = /^[\w.+-]+$/u;
 /** gh's own file names and the Windows shims that start it, in lowercase. */
 const GH_FILE_NAMES: ReadonlySet<string> = new Set(['gh', 'gh.exe', 'gh.cmd', 'gh.bat', 'gh.ps1']);
 
+/** Windows drops the dots and blanks that end a path's last part, so `gh.exe.` opens `gh.exe`. */
+const TRAILING_DOTS = /[. ]+$/u;
+
+/** A word of a script naming one of gh's file names: `command -v gh`, `"$D/gh.exe"`, not `github` or `ghost`. */
+const NAMES_GH = /(?<![\w-])gh(?:\.(?:exe|cmd|bat|ps1))?(?![\w-])/iu;
+
 /**
  * True when a program word known only when it runs ends in a file name written out in full that is not gh's: the
- * tail after its last `/` or `\` (`$Dir\restic.exe`). A tail with a variable in it (`$D/$TOOL`), or a word with no
- * folder before it (`$GH`), may still be gh.
+ * tail after its last `/` or `\` (`$Dir\restic.exe`), less the dots and blanks Windows drops. A tail with a
+ * variable in it (`$D/$TOOL`), or a word with no folder before it (`$GH`), may still be gh.
  */
 function namesOtherFile(program: string): boolean {
   const slash = Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\'));
   if (slash < 0) {
     return false;
   }
-  const tail = program.slice(slash + 1);
+  const tail = program.slice(slash + 1).replace(TRAILING_DOTS, '');
   return LITERAL_FILE_NAME.test(tail) && !GH_FILE_NAMES.has(tail.toLowerCase());
 }
 
@@ -99,9 +105,11 @@ function scriptCalls(script: string, dialect: ShellDialect, home: string): Login
     }
   }
   // A program only known when it runs (`$GH pr merge 7`) whose words read as gh's, unless its file name is written
-  // out and is not gh's (`& "$Dir\restic.exe" version`).
+  // out and is not gh's (`& "$Dir\restic.exe" version`) in a script that names gh nowhere: one that does may have
+  // copied or linked gh to that name first.
+  const mayRenameGh = NAMES_GH.test(script);
   for (const run of runs.opaque) {
-    if (mayBeGhCall(run.args) && !namesOtherFile(run.program.text)) {
+    if (mayBeGhCall(run.args) && (mayRenameGh || !namesOtherFile(run.program.text))) {
       calls.push({ program: 'gh', words: wordsText([run.program, ...run.args]) });
     }
   }

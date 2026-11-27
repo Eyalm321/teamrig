@@ -59,6 +59,21 @@ describe('loginCallsOf', () => {
     assert.deepEqual(wordsOf('"$D/$TOOL" version', '.sh'), ['$D/$TOOL version']);
   });
 
+  it('reads a written file name less the dots and blanks Windows drops, so gh.exe. and gh. stay gh', () => {
+    assert.deepEqual(wordsOf('& "$Dir\\gh.exe." pr merge 7', '.ps1'), ['$Dir\\gh.exe. pr merge 7']);
+    assert.deepEqual(wordsOf('& "$Dir\\gh." pr merge 7', '.ps1'), ['$Dir\\gh. pr merge 7']);
+    assert.deepEqual(wordsOf('& "$Dir\\restic.exe." version', '.ps1'), []);
+  });
+
+  it('keeps a written non-gh file name when the script names gh, as it may have copied or linked gh there', () => {
+    const copied = ['cp "$(command -v gh)" "$D/restic"', 'ln -s "$(which gh)" "$D/restic"'];
+    for (const line of copied) {
+      assert.deepEqual(wordsOf(`${line}\n"$D/restic" pr merge 7\n`, '.sh'), ['$D/restic pr merge 7'], line);
+    }
+    assert.deepEqual(wordsOf('Copy-Item (Get-Command gh).Source "$Dir\\restic.exe"\n& "$Dir\\restic.exe" pr merge 7\n', '.ps1'), ['$Dir\\restic.exe pr merge 7']);
+    assert.deepEqual(wordsOf('# see github docs\n"$D/restic" version\n', '.sh'), [], 'github is no gh name');
+  });
+
   it('names each call once, though the file makes it twice', () => {
     assert.deepEqual(wordsOf('gh auth status\ngh auth status\n', '.sh'), ['gh auth status']);
   });
