@@ -166,7 +166,8 @@ Flags:
   come (a night's run, a page a user opens). `teamrig verify`, the start context and `inbox read` list it until you
   set it `done` again without `--watch` once the sighting shows, or reopen it if the sighting shows a fault.
 - `--skill <name>|none`: required for `done`, and allowed only with `done`: the skill you wrote or updated, or
-  `none`. A named skill must exist in the skills folder.
+  `none`. A named skill must exist in the team's skills folder, the project's own skills folder or the installed
+  plugin's (by its bare name or `teamrig:<name>`).
 - `--followups T<id>,...|none`: required for `verifying` and `done` (`register.requireFollowupsOn`), and allowed
   only with `verifying`, `done` and `dropped`: the tasks the work leaves (a finding, a next step), each already on
   the task list (`teamrig add` it first), or `none`. A finding written only in a notes file then cannot close
