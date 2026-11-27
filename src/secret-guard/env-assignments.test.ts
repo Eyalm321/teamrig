@@ -68,6 +68,9 @@ describe('EnvAssignments', () => {
       join('${TOK', 'EN//x/', KEY, '}'),
       join('${TOK', 'EN//[a]', KEY, '*/}'),
       join('${TOK', 'EN}', KEY),
+      join('${TOK', 'EN//[', KEY, ']/}'),
+      join('${TOK', 'EN//[[:alnum:]', KEY, ']/}'),
+      join('${TOK', 'EN//', KEY.slice(0, 3), '*', KEY.slice(3, 6), '*', KEY.slice(6, 9), '*', KEY.slice(9, 13), '/}'),
     ];
     keyed.forEach((edit, index) => assert.equal(assignments.hitsIn(join(name, edit, '\n')).length, 1, `keyed ${index}`));
   });
