@@ -84,7 +84,7 @@ function scriptCalls(script: string, dialect: ShellDialect, home: string): Login
   return calls;
 }
 
-/** The scripts a Markdown file holds, each with the dialects it is read in: its fenced blocks, then its inline code spans. */
+/** The scripts a Markdown file holds, each with the dialects it is read in: its fenced blocks, then its inline code spans of two words or more. */
 function markdownScripts(text: string): { readonly script: string; readonly dialects: readonly ShellDialect[] }[] {
   const scripts: { readonly script: string; readonly dialects: readonly ShellDialect[] }[] = [];
   const BOTH: readonly ShellDialect[] = ['bash', 'powershell'];
@@ -95,14 +95,17 @@ function markdownScripts(text: string): { readonly script: string; readonly dial
   }
   const prose = text.replace(FENCE, '');
   for (const [, span] of prose.matchAll(CODE_SPAN)) {
-    scripts.push({ script: span ?? '', dialects: BOTH });
+    // A one-word span in a sentence names a tool (`No step calls \`gh\` here`); a command a step runs has its words.
+    if (/\S\s+\S/u.test(span ?? '')) {
+      scripts.push({ script: span ?? '', dialects: BOTH });
+    }
   }
   return scripts;
 }
 
 /**
  * Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order: a `.ps1`
- * read as PowerShell, a `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans.
+ * read as PowerShell, a `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans of two words or more.
  */
 export function loginCallsOf(text: string, kind: HandStepKind, home: string): LoginCall[] {
   const scripts = kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] satisfies ShellDialect[] }];
