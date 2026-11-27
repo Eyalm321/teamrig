@@ -66,6 +66,19 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it('lets a carrier template id through only under a token key, and only when short', () => {
+    const phrases = [join('ups_', 'Horse', 'Battery_', 'Staple'), join('DHL_', 'Correct_', 'Pony', 'Glue')];
+    for (const value of phrases) {
+      for (const key of [join('pass', 'word'), join('sec', 'ret'), join('api', '_key'), join('access', '_key')]) {
+        assert.deepEqual(found(join(key, ': "', value, '"')), [{ id: 'assigned-secret', value }], key);
+      }
+    }
+    const long = [join('USPS_', 'Flat_', 'Rate_', 'Padded_', 'Legal_', 'Envelope_', 'Box'), join('FedEx_', 'Extraordinarily', 'LongPaddedEnvelope', 'TemplateName')];
+    for (const value of long) {
+      assert.deepEqual(found(join('tok', 'en: "', value, '"')), [{ id: 'assigned-secret', value }], value);
+    }
+  });
+
   it("still finds a name-shaped password in a URL: only the assignment shape lets a name through", () => {
     assert.deepEqual(found(join('https://app:', 'SOME_READ_TOKEN', '@queue', '.local')), [{ id: 'url-credentials', value: 'SOME_READ_TOKEN' }]);
   });
