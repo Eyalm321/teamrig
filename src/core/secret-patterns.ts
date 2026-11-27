@@ -140,7 +140,7 @@ function isScriptPath(value: string): boolean {
 }
 
 /** A password or secret key word, with which `ASSIGNED_SECRET`'s match starts. */
-const PASSWORD_KEY = /^(?:password|passwd|secret)/i;
+const PASSWORD_KEY = /^(?:password|passwd|passphrase|secret)/i;
 /** A part of a lower-case name that says it names a secret (`prod_db_password`, `app-api-secrets`, `v2.prod.signing`). */
 const SECRET_NAME_PART = /(?:^|[._-])(?:secrets?|passwords?|passwd|pass|pwd|keys?|tokens?|creds?|credentials?|signing|auth)(?=$|[._-]|\d)/;
 
@@ -168,7 +168,8 @@ function isSecretName(value: string, match: RegExpMatchArray): boolean {
 export const ASSIGNED_SECRET = {
   id: 'assigned-secret',
   description: 'literal value assigned to a secret-like name',
-  pattern: /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|secret|token|api[_-]?key|access[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
+  pattern:
+    /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|passphrase|secret[_-]?key(?:[_-]?base)?|secret|token|(?:api|access|private|signing|encryption)[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
   secretGroup: 2,
   isAllowedValue: (value, match) => isSecretName(value, match) || isCoordinationId(value, match) || isScriptPath(value),
 } satisfies SecretPattern;

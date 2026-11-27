@@ -60,6 +60,17 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it('finds a mixed value given to a secret, private, signing or encryption key or a passphrase, and lets a name through', () => {
+    const value = join('Qx7mRt', 'Lp4wZn', '9kV2');
+    const keys = [join('SECRET', '_KEY'), join('secret', '-key'), join('SECRET', '_KEY_BASE'), join('private', '_key'), join('PRIVATE', 'KEY'), join('signing', '_key'), join('encryption', '_key'), join('PASS', 'PHRASE')];
+    for (const key of keys) {
+      assert.deepEqual(found(join(key, '="', value, '"')), [{ id: 'assigned-secret', value }], key);
+      assert.deepEqual(found(join(key, ': "', value, '"')), [{ id: 'assigned-secret', value }], `${key} yaml`);
+      assert.deepEqual(found(join(key, '="', 'APP_SIGNING_KEY_FILE', '"')), [], `${key} name`);
+    }
+    assert.deepEqual(found(join('pass', 'phrase="', 'correct-horse', '-battery', '"')), [{ id: 'assigned-secret', value: join('correct-horse', '-battery') }]);
+  });
+
   it('finds a mixed-case, digit-inside or one-word value given to a secret-like key', () => {
     for (const value of [join('Qx7mRt', '_Lp4wZn'), join('3f9a8b7c', '-1d2e-4f5a'), join('SOMEREAD', 'TOKENVALUE')]) {
       assert.deepEqual(found(join('TOK', 'EN="', value, '"')), [{ id: 'assigned-secret', value }], value);
