@@ -117,8 +117,40 @@ function isGitSetting(name: string, value: string): boolean {
   return GIT_CONFIG_KEY.test(name) && GIT_SETTING.test(value);
 }
 
+/**
+ * One parameter expansion that edits a variable's value, as a script trims or measures a secret it already holds:
+ * `${#NAME}`, or `${NAME` then an operator (`//`, `/#`, `/%`, `/`, `##`, `#`, `%%`, `%`, `^^`, `^`) and
+ * its operand, then `}`. `${NAME:-default}` is not one: a default is a value. A `,` ends a value (`ASSIGNMENT`), so
+ * the lower-case operators never reach here.
+ */
+const EDITED_EXPANSION = /^\$\{(?:#[A-Za-z_]\w*|[A-Za-z_]\w*(\/[#%/]?|##?|%%?|\^\^?)([^{}]*))\}$/;
+/** A bracket expression or a glob character of a pattern: `[[:space:]]`, `*`, `?`. */
+const GLOB_PART = /\[(?:\[:[a-z]+:\]|[^\]])*\]|[*?]/g;
+/** An operand piece too short or too plain to hold a secret: punctuation, or at most three characters. */
+const SHORT_PIECE = /^(?:[^A-Za-z0-9]*|.{1,3})$/;
+
+/** True when an operand piece of an edited expansion holds no secret: empty, short, punctuation or a plain value. */
+function isPlainPiece(piece: string): boolean {
+  return SHORT_PIECE.test(piece) || isPlainValue(piece);
+}
+
+/**
+ * True when `value` is one edited parameter expansion (`EDITED_EXPANSION`) whose operand holds no secret: a pattern's
+ * pieces between its glob parts, and a replacement after the first `/` of a `/` operator, are each plain (#2591).
+ */
+function isEditedExpansion(value: string): boolean {
+  const match = EDITED_EXPANSION.exec(value);
+  if (match === null) return false;
+  const [, operator = '', operand = ''] = match;
+  const slash = operator.startsWith('/') ? operand.indexOf('/') : -1;
+  const pattern = slash < 0 ? operand : operand.slice(0, slash);
+  const replacement = slash < 0 ? '' : operand.slice(slash + 1);
+  return pattern.split(GLOB_PART).every(isPlainPiece) && isPlainPiece(replacement);
+}
+
 /** True when an assigned `value` is not a secret: a placeholder, a name, a number, a path or a plain word. */
 function isPlainValue(value: string): boolean {
+  if (isEditedExpansion(value)) return true;
   // `$` alone is what stops at a `$(command)`; any longer value opening with a placeholder must be exactly one.
   if (value !== '$' && PLACEHOLDER_OPENING.test(value)) return EXACT_PLACEHOLDER.test(value);
   return isPlaceholderValue(value) || isIdentifierName(value) || NUMBER.test(value) || PATH.test(value) || PLAIN_WORD.test(value);
