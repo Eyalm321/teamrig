@@ -139,6 +139,21 @@ function isScriptPath(value: string): boolean {
   return SCRIPT_PATH.test(value);
 }
 
+/** A shipping carrier's parcel template id: the carrier, then `_`-joined parts (`USPS_FlatRatePaddedEnvelope`, `FedEx_Box_10kg`). */
+const CARRIER_TEMPLATE_ID = /^(?:usps|ups|fedex|dhl(?:ec)?)(?:_[a-z0-9]+)+$/i;
+
+/** One part of a carrier template id after the carrier: letters alone, or a short size with an optional unit (`10kg`). */
+const CARRIER_TEMPLATE_PART = /^(?:[a-z]+|\d{1,4}[a-z]{0,3})$/i;
+
+/**
+ * True when `value` is a shipping carrier's parcel template id, a public vendor enum a fulfillment config gives to a
+ * `token` key: the carrier, then parts that are letters alone or a short size, so no part holds a random run of
+ * letters and digits. A value with no carrier first, or a part mixing letters and digits beyond a size, is still a secret.
+ */
+function isCarrierTemplateId(value: string): boolean {
+  return CARRIER_TEMPLATE_ID.test(value) && value.split('_').slice(1).every((part) => CARRIER_TEMPLATE_PART.test(part));
+}
+
 /**
  * A quoted literal of 12 or more characters given to a secret-like name: the scrub's rule in the repository and part of
  * the write-time set. Stricter than `secret-assignment`, so documentation and prose pass. The key word may end a longer
@@ -152,7 +167,7 @@ export const ASSIGNED_SECRET = {
   description: 'literal value assigned to a secret-like name',
   pattern: /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|secret|token|api[_-]?key|access[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
   secretGroup: 2,
-  isAllowedValue: (value, match) => isIdentifierName(value) || isCoordinationId(value, match) || isScriptPath(value),
+  isAllowedValue: (value, match) => isIdentifierName(value) || isCoordinationId(value, match) || isScriptPath(value) || isCarrierTemplateId(value),
 } satisfies SecretPattern;
 
 /**

@@ -54,6 +54,18 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it("lets a shipping carrier's parcel template id through: a public vendor enum, carrier, then words and short sizes", () => {
+    for (const id of ['USPS_FlatRatePaddedEnvelope', 'FedEx_Box_10kg', 'UPS_Express_Box', 'DHLeC_SM_Flats', 'usps_SmallFlatRateBox', 'FedEx_Padded_Pak']) {
+      for (const text of [join('tok', 'en: "', id, '"'), join("parcel_tok", "en = '", id, "'")]) assert.deepEqual(found(text), [], text);
+    }
+  });
+
+  it('still finds a carrier-prefixed value with a random run, and a word-shaped value with no carrier', () => {
+    for (const value of [join('USPS_', 'Qx7mRt9Lp4wZn2'), join('UPS_', 'a1b2c3d4e5f6a7b8c9'), join('FedEx_', 'Box_10kg_', 'k3Yq8q8q8'), join('Acme_', 'FlatRateBox'), join('USPSX', 'Q_FlatRateBox')]) {
+      assert.deepEqual(found(join('TOK', 'EN="', value, '"')), [{ id: 'assigned-secret', value }], value);
+    }
+  });
+
   it("still finds a name-shaped password in a URL: only the assignment shape lets a name through", () => {
     assert.deepEqual(found(join('https://app:', 'SOME_READ_TOKEN', '@queue', '.local')), [{ id: 'url-credentials', value: 'SOME_READ_TOKEN' }]);
   });
