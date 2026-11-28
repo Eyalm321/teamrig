@@ -3170,7 +3170,7 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `decisions`, which 1.10 added. `tasks` is
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `decisions`, which 1.19 added. `tasks` is
 the register's working set, the active tasks and the finished ones not yet archived. `plan` is the team's active
 tasks in plan order, each as teamrig's own lists place it. `goals` is the goals a task of the team may serve.
 `history` is every event of the one task `--task` names. `stats` is the register's numbers over `--range`, as
@@ -3183,7 +3183,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.13`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.19`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -3399,7 +3399,7 @@ steps run` takes; `title` and `why` plain words for the person; `preview` what t
 its `command` in the person's own tab; never run it yourself, since it changes their files. An empty `steps` means
 none is pending. A teamrig update that brings a new config format changes `revision` with no file moving.
 
-`decisions` (since interface 1.10) holds the waits on the owner the lead asks in batches, the groups and order
+`decisions` (since interface 1.19) holds the waits on the owner the lead asks in batches, the groups and order
 `teamrig decisions` prints, so a program sorts nothing itself. A root team's batch holds its own register's waits and
 every team's under it; a team under the root is served only its own and its teams' waits of the root lead's batch.
 `--owner` keeps one session's waits, in the same groups and order; the trigger and times stay the batch's.
@@ -3576,7 +3576,7 @@ teamrig read tasks --json --owner api
 Output:
 
 ```text
-{"interface":"1.10","document":"tasks","revision":"5f0c2a9be41d7c36","problems":[],"tasks":[{"id":"T12","title":{"text":"Cache the price list","source":"team"},"owner":"api","status":"in-progress", ...}],"retired":0,"cuts":[]}
+{"interface":"1.19","document":"tasks","revision":"5f0c2a9be41d7c36","problems":[],"tasks":[{"id":"T12","title":{"text":"Cache the price list","source":"team"},"owner":"api","status":"in-progress", ...}],"retired":0,"cuts":[]}
 ```
 
 ### teamrig events
@@ -3662,8 +3662,8 @@ teamrig events --json --documents tasks,inbox --session api
 Output:
 
 ```text
-{"interface":"1.10","event":"hello","documents":[{"document":"tasks","revision":"5f0c2a9be41d7c36"},{"document":"inbox","revision":"9a41c07d2be3f518"}]}
-{"interface":"1.10","event":"changed","documents":[{"document":"inbox","revision":"c2d81374e0aa51b9"}]}
+{"interface":"1.19","event":"hello","documents":[{"document":"tasks","revision":"5f0c2a9be41d7c36"},{"document":"inbox","revision":"9a41c07d2be3f518"}]}
+{"interface":"1.19","event":"changed","documents":[{"document":"inbox","revision":"c2d81374e0aa51b9"}]}
 ```
 
 ### teamrig sessions
