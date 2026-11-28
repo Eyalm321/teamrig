@@ -95,13 +95,20 @@ async function writeBundle(folder: string, bundle: CheckedBundle): Promise<void>
   }
 }
 
-/** Moves `from` out of the way to `to`; false when it was not there. */
+/** The codes Windows answers a rename of a folder another process is reading or renaming at that moment. */
+const BUSY_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/**
+ * Moves `from` out of the way to `to`; false when it was not moved: it was not there, or, on Windows, another stage
+ * held or moved it at that moment, so the caller looks again a moment later.
+ */
 async function movedAside(from: string, to: string): Promise<boolean> {
   try {
     await rename(from, to);
     return true;
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') {
+    const code = errorCode(error);
+    if (code === 'ENOENT' || (process.platform === 'win32' && code !== undefined && BUSY_CODES.has(code))) {
       return false;
     }
     throw error;
@@ -132,6 +139,8 @@ async function putInPlace(temporary: string, folder: string, bundle: CheckedBund
     const aside = `${temporary}.${attempt}.old`;
     if (await movedAside(folder, aside)) {
       await rm(aside, { recursive: true, force: true });
+    } else {
+      await sleep(attempt * 5);
     }
   }
 }
