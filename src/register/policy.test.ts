@@ -2254,6 +2254,18 @@ describe('RegisterPolicy: a blocker (T4329)', () => {
     assert.equal(error(policy.update({ ...waiting, priority: BLOCKER_PRIORITY_ID }, 'alpha', { title: 'Renamed' }, undefined, state)), 'allowed');
   });
 
+  it('lets a blocker wait on, or be planned after, a task that is a blocker itself, as the refusal advises', () => {
+    const other = testTask({ id: 'T4', title: 'Bring the deploy back', status: 'in-progress', priority: BLOCKER_PRIORITY_ID, description: 'the deploy is down' });
+    const state = stateOf(TASK, other);
+    const context: StatusContext = { ...CTX, state };
+    assert.equal(error(policy.setStatus(BLOCKER, 'alpha', { status: 'waiting', note: 'needs T4', waits: [{ kind: 'task', id: 'T4' }] }, context)), 'allowed');
+    const waiting: Task = { ...WHY, status: 'waiting', waits: [{ kind: 'task', id: 'T4' }] };
+    assert.equal(error(policy.update(waiting, 'alpha', { priority: BLOCKER_PRIORITY_ID }, undefined, state)), 'allowed');
+    const open = stateOf({ ...other, status: 'open', startedAt: null });
+    assert.equal(error(policy.add({ ...INPUT, priority: BLOCKER_PRIORITY_ID, after: ['T4'] }, open)), 'allowed');
+    assert.equal(error(policy.update({ ...WHY, status: 'open', startedAt: null, after: ['T4'] }, 'alpha', { priority: BLOCKER_PRIORITY_ID }, undefined, open)), 'allowed');
+  });
+
   it("refuses its owner's start of other work, --one-commit too, until the blocker is done", () => {
     const other = testTask({ id: 'T5', status: 'open' });
     const open: Task = { ...BLOCKER, status: 'open', startedAt: null };
