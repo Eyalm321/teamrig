@@ -33,8 +33,9 @@ export const PERL_RUNNERS = /\b(?:system|exec|qx|readpipe|open|pipe|fork|syscall
 /**
  * The options whose effect the reading knows: loops and printing (`-n`, `-p`, `-l`, `-a`, `-F,`), record ends, warnings,
  * in-place edits and the code's own. Any other may load code (`-M`, `-d`, `-x`) or take the rest of its word (`-pie`).
+ * A record end takes at most three octal digits, read whole, so a long run of digits has one reading, not many.
  */
-const OPTION = /^-(?:-|(?:[nplaw]|0[0-7]*)*(?:i(?:\.\w+)?|[eE])?|F(?:[,:;]|\\t))$/;
+const OPTION = /^-(?:-|(?:[nplaw]|0[0-7]{0,3}(?![0-7]))*(?:i(?:\.\w+)?|[eE])?|F(?:[,:;]|\\t))$/;
 
 /**
  * The inline code a perl call runs and what it may run, or undefined for any other call and for perl code read

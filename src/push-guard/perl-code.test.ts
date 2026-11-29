@@ -289,4 +289,12 @@ describe('perlCodeOf', () => {
       assert.equal(readingOf(line), 'unknown', line);
     }
   });
+
+  it('reads a long run of record-end digits in bounded time, as an option it does not know', () => {
+    const started = performance.now();
+    assert.equal(readingOf(`perl -${'0'.repeat(64)}x -e 'print 1'`), 'unknown');
+    assert.equal(readingOf(`perl -${'0'.repeat(5)} -e 'print 1'`), 'unknown');
+    assert.equal(readingOf("perl -00 -ne 'print 1' f"), 'none');
+    assert.ok(performance.now() - started < 1000, 'took too long');
+  });
 });
