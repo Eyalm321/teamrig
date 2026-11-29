@@ -215,8 +215,19 @@ function blockerWaitText(id: string, other: string): string {
   return `a blocker is fixed now, never after another task: ${id} waiting on ${other} is a plain wait, so give it p0 or lower, or make ${other} the blocker`;
 }
 
-/** Why `fields` cannot be a blocker: no description, or a plan after another task, or a task wait it already holds. */
-function blockerProblem(task: Task | null, fields: Pick<TaskFields, 'priority' | 'description' | 'after'>): string | undefined {
+/**
+ * True when `id` names a blocker in this register or the tree's others: a blocker may come after one, as the refusal
+ * above advises, since the task it rests on is being fixed now too.
+ */
+function isBlockerTask(id: string, tasks: ReadonlyMap<string, Task>): boolean {
+  return tasks.get(id)?.priority === BLOCKER_PRIORITY_ID;
+}
+
+/**
+ * Why `fields` cannot be a blocker: no description, or a plan after another task, or a task wait it already holds,
+ * that task not a blocker itself (`tasks`, the tree's).
+ */
+function blockerProblem(task: Task | null, fields: Pick<TaskFields, 'priority' | 'description' | 'after'>, tasks: ReadonlyMap<string, Task>): string | undefined {
   if (fields.priority !== BLOCKER_PRIORITY_ID) {
     return undefined;
   }
@@ -224,11 +235,14 @@ function blockerProblem(task: Task | null, fields: Pick<TaskFields, 'priority' |
     return BLOCKER_WHY;
   }
   const id = task?.id ?? 'the task';
-  const planned = fields.after[0];
+  const planned = fields.after.find((other) => !isBlockerTask(other, tasks));
   if (planned !== undefined) {
     return blockerWaitText(id, planned);
   }
-  const waited = task?.status === 'waiting' ? task.waits.find((wait): wait is Extract<WaitReason, { readonly kind: 'task' }> => wait.kind === 'task') : undefined;
+  const waited =
+    task?.status === 'waiting'
+      ? task.waits.find((wait): wait is Extract<WaitReason, { readonly kind: 'task' }> => wait.kind === 'task' && !isBlockerTask(wait.id, tasks))
+      : undefined;
   return waited === undefined ? undefined : blockerWaitText(id, waited.id);
 }
 
@@ -431,7 +445,7 @@ export class RegisterPolicy {
     if (fields.description === null && this.config.register.requireDescription) {
       return refuse(DESCRIPTION_NEEDED);
     }
-    const problem = this.checkFields(fields, sourceRule) ?? blockerProblem(null, fields) ?? afterProblem(null, fields.after, state, elsewhere) ?? this.goalProblem(fields.goals, goalTags);
+    const problem = this.checkFields(fields, sourceRule) ?? blockerProblem(null, fields, treeTasks(state, elsewhere)) ?? afterProblem(null, fields.after, state, elsewhere) ?? this.goalProblem(fields.goals, goalTags);
     if (problem !== undefined) {
       return refuse(problem);
     }
@@ -947,7 +961,7 @@ export class RegisterPolicy {
       case 'approval':
         return this.personWaitProblem(task, reason);
       case 'task':
-        if (status === 'waiting' && task.priority === BLOCKER_PRIORITY_ID) {
+        if (status === 'waiting' && task.priority === BLOCKER_PRIORITY_ID && !isBlockerTask(reason.id, treeTasks(context.state, context.elsewhere))) {
           return blockerWaitText(task.id, reason.id);
         }
         return taskWaitProblem(task, reason.id, context.state, context.elsewhere) ?? (status === 'verifying' ? unstartedProofTask(task, reason.id, context) : undefined);
@@ -1357,7 +1371,7 @@ export class RegisterPolicy {
     const after = changes.after === undefined ? undefined : afterChangeProblem(task, changes.after, state, elsewhere);
     const goals = changes.goals === undefined ? undefined : this.goalProblem(changes.goals, goalTags);
     // Only a change to what a blocker rests on is judged, so a blocker added before these rules still takes other edits.
-    const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged);
+    const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
     const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? goals ?? this.checkText('note', text);
     return problem === undefined ? ok({ changes, note: text }) : refuse(problem);
   }
