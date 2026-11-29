@@ -237,7 +237,7 @@ Three shapes, split by the list:
   too. Above `p0` sits `blocker` (`--priority blocker`): something blocks the team, or does damage that cannot be
   undone, so its owner drops everything and fixes it now. It goes wherever a `p0` goes, and more: `add` and `update`
   refuse one with no description (what leaving it unfixed costs) or one that waits on, or comes after, another task
-  (that is a plain wait at `p0` or lower); making a task a blocker posts its owner's leader and the lead a line with
+  that is no blocker itself (a plain wait at `p0` or lower); making a task a blocker posts its owner's leader and the lead a line with
   a wake ask; while its owner holds one it can take up (open or in progress, nothing it waits on), `start` and `set
   --status in-progress` refuse any other task, `--one-commit` too; its host-line step goes ahead of every `p0` step;
   `check` flags it `BLOCKER-OPEN` once it is unfixed past [register.check.blockerOpenAfterHours] (4 h), so its leader
