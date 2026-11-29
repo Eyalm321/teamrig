@@ -2269,12 +2269,12 @@ describe('parseConfig', () => {
 
   it('reads the plugin folders each session loads, refusing a path that is not an absolute folder on one line', () => {
     assert.deepEqual(parseConfig(ROSTER).config.pluginDirs, []);
-    const set = parseConfig({ ...ROSTER, pluginDirs: ['/opt/app/teamrig', 'C:/app/plugins/pane'] });
+    const set = parseConfig({ ...ROSTER, pluginDirs: ['/opt/app/teamrig', 'C:/app/plugins/pane', '~/plugins/teamrig'] });
     assert.deepEqual(set.issues, []);
-    assert.deepEqual(set.config.pluginDirs, ['/opt/app/teamrig', 'C:/app/plugins/pane']);
+    assert.deepEqual(set.config.pluginDirs, ['/opt/app/teamrig', 'C:/app/plugins/pane', '~/plugins/teamrig']);
     const bad = parseConfig({ ...ROSTER, pluginDirs: ['/opt/app/teamrig', 'plugins/teamrig', '/opt/a\nb', 7] });
     assert.deepEqual(paths(bad.issues), ['pluginDirs[1]', 'pluginDirs[2]', 'pluginDirs[3]']);
-    assert.match(bad.issues[0]?.message ?? '', /expected an absolute folder path on one line/);
+    assert.match(bad.issues[0]?.message ?? '', /expected an absolute folder path, or one from ~\/, on one line/);
     assert.deepEqual(bad.config.pluginDirs, ['/opt/app/teamrig']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, pluginDirs: '/opt/app/teamrig' }).issues), ['pluginDirs']);
     const long = `/${'p'.repeat(CONFIG_LIMITS.pluginDirs.maxLength)}`;
