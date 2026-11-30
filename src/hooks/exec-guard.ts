@@ -102,6 +102,7 @@ export const HOOK_COMMANDS: ReadonlySet<string> = new Set([
   'update-dismiss',
   'wake-check',
   'wake-dropped',
+  'wake-lines',
 ]);
 
 /** Who the tab runs as, read only once a line holds a review. */
