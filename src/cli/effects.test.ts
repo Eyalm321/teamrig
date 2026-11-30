@@ -236,6 +236,7 @@ const EXPECTED = {
   'hook clear-claim': 'internal',
   'hook wake-check': 'internal',
   'hook wake-dropped': 'internal',
+  'hook wake-lines': 'internal',
   'hook meeting-due': 'internal',
   'hook needs-you': 'internal',
   'hook needs-you-focus': 'internal',

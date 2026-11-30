@@ -1092,8 +1092,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --host-event <Event>, such as Antigravity's hooks file)
   hook clear-dir | hook clear-claim [--hold [--why <reason>]] [--end]
       (run by the plugin's mod: the automatic restart's /clear in the tab)
-  hook wake-check | hook wake-dropped
-      (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session)
+  hook wake-check | hook wake-dropped | hook wake-lines
+      (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session, and hands
+      a busy tab's asked lines to its next tool call)
   hook hand-trace
       (run by the plugin's mod: logs a hand whose tick threw or stayed unsettled, in state/hand-trace.jsonl)
   hook meeting-due
