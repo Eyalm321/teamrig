@@ -10259,8 +10259,9 @@ teamrig hook wake-check < session.json
 ```
 
 Output: one JSON line, exit 0: `{"kind":"wake","ids","text","toast"}` (the mod submits `text` as a prompt and
-shows `toast`), `{"kind":"wait","watch","recheckAt"}` (check again once the `watch` file changes or at
-`recheckAt`), or `{"kind":"off","why"}`.
+shows `toast`), `{"kind":"wait","watch","asks","recheckAt"}` (check again once the `watch` file changes or at
+`recheckAt`; `asks` is the session's asks folder, which the mod watches alone while a turn runs, see
+[`hook wake-lines`](#teamrig-hook-wake-lines)), or `{"kind":"off","why"}`.
 
 ### teamrig hook wake-dropped
 
@@ -10276,6 +10277,24 @@ teamrig hook wake-dropped < dropped.json
 ```
 
 Output: nothing, exit 0.
+
+### teamrig hook wake-lines
+
+Run by the plugin's mod while its tab is in a turn and the session's asks folder changed: takes the inbox lines a
+tool-end hook would show for the session's due wake asks, records them as shown and spends the asks, under the
+session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a prompt once the turn
+ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a loaded host can time out.
+Stdin: `{"session_id", "cwd"}`.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig hook wake-lines < session.json
+```
+
+Output: `{"text"}` on one line when lines were taken, else nothing; exit 0.
 
 ### teamrig hook hand-trace
 
