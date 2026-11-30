@@ -69,7 +69,7 @@ describe('the warnings no session owns go to the lead (T951)', () => {
   });
 
   it('names the open task that already covers a warning in place of listing it as unowned, and tells the lead nothing (#814)', async () => {
-    const kit = new CliHarness({ ...TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
+    const kit = new CliHarness({ ...OVERSEEN_TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
     await kit.holdSecretDeny();
     await kit.files.write(join(APP, 'CLAUDE.md'), 'x'.repeat(BUDGET + 1));
     const added = await kit.run(['add', '--owner', 'alpha', '--title', 'Trim the CLAUDE.md files under contextFiles.maxClaudeMdChars', '--description', 'over its context budget', '--priority', 'p2'], AS_LEAD);
@@ -95,7 +95,7 @@ describe('the warnings no session owns go to the lead (T951)', () => {
   });
 
   it('leaves the CLAUDE.md total unowned when a task names one CLAUDE.md for its own reasons (#814)', async () => {
-    const kit = new CliHarness({ ...TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
+    const kit = new CliHarness({ ...OVERSEEN_TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
     await kit.holdSecretDeny();
     const claudeMd = join(APP, 'CLAUDE.md');
     await kit.files.write(claudeMd, 'x'.repeat(BUDGET + 1));
@@ -107,7 +107,7 @@ describe('the warnings no session owns go to the lead (T951)', () => {
   });
 
   it('counts a task that names the check\'s config key as covering its warning (#814)', async () => {
-    const kit = new CliHarness({ ...TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
+    const kit = new CliHarness({ ...OVERSEEN_TEAM, contextFiles: { maxClaudeMdChars: BUDGET } });
     await kit.holdSecretDeny();
     await kit.files.write(join(APP, 'CLAUDE.md'), 'x'.repeat(BUDGET + 1));
     const added = await kit.run(['add', '--owner', 'alpha', '--title', 'Settle the context check', '--description', 'contextFiles.maxClaudeMdChars is over', '--priority', 'p2'], AS_LEAD);
