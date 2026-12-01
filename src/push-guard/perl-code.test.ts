@@ -44,7 +44,7 @@ describe('readPerl', () => {
       'print $h{s}, $a[-1], $a[$i + 1]',
       'print "$.: $_" if $. == 3',
       'print "`$x`$y, $x-1 @F; a\\@b \\$5 @ 5$"',
-      'while (<STDIN>) { print } my $l = <$fh>; chomp(my $m = <STDIN>)',
+      'while (<STDIN>) { print } chomp(my $m = <STDIN>)',
       'print STDERR "x"',
       'my %h = (s => 1, y => 2); print 1 / 2 / 3, $x + 1',
       '$x++ / 2; $x-- / 2; ++$x; --$x; m/`x`/',
@@ -113,6 +113,15 @@ describe('readPerl', () => {
       '$x->{k} = "`x`"',
       '$h{a}{b}++; print "`x`"',
       '$a[0][1]++; print "`x`"',
+    ]);
+  });
+
+  it('cannot tell a line read from a handle in a variable, which may be named by a string such as ARGV', () => {
+    expectReadings('unknown', [
+      '$x = "ARGV"; print <$x>',
+      '$x = "ARGV"; $y = <$x>',
+      "$x = 'ARGV'; ($y) = <$x>",
+      'my $l = <$fh>',
     ]);
   });
 
@@ -295,6 +304,7 @@ describe('perlCodeOf', () => {
     assert.equal(readingOf(`perl -${'0'.repeat(64)}x -e 'print 1'`), 'unknown');
     assert.equal(readingOf(`perl -${'0'.repeat(5)} -e 'print 1'`), 'unknown');
     assert.equal(readingOf("perl -00 -ne 'print 1' f"), 'none');
+    assert.equal(readingOf(`perl -0${'0'.repeat(30)}! -e 'print 1'`), 'unknown');
     assert.ok(performance.now() - started < 1000, 'took too long');
   });
 });
