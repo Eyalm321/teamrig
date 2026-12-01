@@ -302,7 +302,7 @@ describe('teamrig restore run', () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     okResult(await kit.run(['restore', 'run'], machine(kit, processes)));
     const [args = []] = processes.started.map((request) => request.args);
-    assert.deepEqual(args.slice(args.indexOf(SCRIPT) + 1, args.indexOf(SCRIPT) + 3), ['restore', 'resume'], args.join(' '));
+    assert.deepEqual(args.slice(args.indexOf(TAB_SCRIPT) + 1, args.indexOf(TAB_SCRIPT) + 3), ['restore', 'resume'], args.join(' '));
     assert.ok(!args.includes('launch'), args.join(' '));
   });
 
