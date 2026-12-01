@@ -379,7 +379,9 @@ class PerlReader {
       return HASH_AFTER.has(this.last) && this.variable(HASH) && this.becomes('loose', '%');
     }
     if (char === '<') {
-      return LINE_AFTER.has(this.last) && this.take(/<(?:STDIN|\$[A-Za-z_]\w*)>/y) !== undefined && this.becomes('value', '<>');
+      // Only <STDIN> is followed: a handle in a variable may hold a string such as "ARGV", whose magic open runs an
+      // argument like "cmd |", so <$x> reads unknown.
+      return LINE_AFTER.has(this.last) && this.take(/<STDIN>/y) !== undefined && this.becomes('value', '<>');
     }
     if (char === '!') {
       return this.operand() && this.take(/!(?![=~])/y) !== undefined && this.becomes('term', '!');
