@@ -21,8 +21,9 @@ export interface ShellRequest {
   /** Past this long with no output the command is stopped with every process it started; 0 or none never stops it. */
   readonly idleMs?: number;
   /**
-   * Output that starts the `idleMs` limit: until the command prints it, its silence is not timed. The host queue's line
-   * for the step starting, so a queued run's wait for its turn is never taken for a hang; none times it from the start.
+   * The start of an output line that starts the `idleMs` limit: until the command prints a line opening with it (after
+   * a log line's time stamp, if any), its silence is not timed. The host queue's line for the step starting, so a queued
+   * run's wait for its turn is never taken for a hang; none times it from the start.
    */
   readonly idleFrom?: string;
 }
@@ -214,7 +215,7 @@ export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
       });
       try {
         const { idleFrom } = request;
-        const started = idleFrom === undefined ? undefined : (): boolean => chunks.join('').includes(idleFrom);
+        const started = idleFrom === undefined ? undefined : (): boolean => hasLineStarting(chunks.join(''), idleFrom);
         const end = await watchSilence(child, request.idleMs ?? 0, kill, (_stream, chunk) => keep(String(chunk)), cpu, started);
         const result: ShellResult = { end: end.kind === 'idle' ? end : endOf(end.code, end.signal), output: chunks.join('') };
         return heldOpen ? { ...result, heldOpen: true } : result;
@@ -228,4 +229,12 @@ export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
       }
     },
   };
+}
+
+/** A log line's leading time stamp, `2030-01-08 10:00:02 UTC ` as the host queue prints it, or `10:00:02 UTC `. */
+const LINE_STAMP = /^(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2} \S+ /;
+
+/** Whether one of `output`'s lines opens with `start`, past a leading time stamp. */
+export function hasLineStarting(output: string, start: string): boolean {
+  return output.split(/\r?\n/).some((line) => line.replace(LINE_STAMP, '').startsWith(start));
 }
