@@ -273,13 +273,13 @@ describe('teamrig owner pin --rollback', () => {
 });
 
 describe("teamrig owner pin is the owner's alone", () => {
-  it('refuses every form where Claude Code runs it, the preview too, running nothing', async () => {
+  it('refuses every form where an agent runs it, the preview too, running nothing', async () => {
     for (const args of [['term'], ['term', '--preview'], ['term', '--rollback'], ['term', '--rollback', '--preview']]) {
       const pinned = world({ ...NEW_PIN, previous: OLD_PIN });
       await assertRefused(
         pinned,
         args,
-        /^REFUSED teamrig owner pin acts as the owner, so it is refused where Claude Code runs it \(CLAUDECODE is set: an agent's tool call, a script it runs or a hook\); the owner runs it in their own terminal or types \/teamrig owner pin in a tab$/,
+        /^REFUSED teamrig owner pin acts as the owner, so it is refused where an agent runs it \(CLAUDECODE is set: an agent's tool call, a script it runs or a hook\); the owner runs it in their own terminal or types \/teamrig owner pin in a tab$/,
         { env: UNDER_CLAUDE_CODE },
       );
       assert.deepEqual(pinned.hosts.ran, [], args.join(' '));
