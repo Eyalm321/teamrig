@@ -163,7 +163,8 @@ describe('config get', () => {
       for (const command of [['config', 'get'], ['config', 'validate']]) {
         const refused = await kit.run([...command, '--team', team], { self: SELF });
         assert.equal(refused.code, EXIT.refused, `${command.join(' ')} ${team}`);
-        assert.match(refused.stdout[0] ?? '', new RegExp(`no team ${team.replace(/[.]/g, '\\.')} with a config in this kit home$`));
+        const line = refused.stdout[0] ?? '';
+        assert.ok(line.endsWith(`no team ${team} with a config in this kit home`), line);
       }
     }
     for (const command of [['config', 'get'], ['config', 'validate']]) {
