@@ -263,8 +263,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       a start that a verifying task it needs holds goes through with --met: what shows that task's proof
       exists; its owner gets an inbox line to set it done or reopen it
       the WIP rule (focus.wip) holds a start of work outside the Roadmap and Maintenance classes while its
-      owner holds Roadmap work that can move, or until the week resets once its class has spent its share
-      (focus.allocation), and any start past focus.wip.maxInProgress tasks in progress;
+      owner holds Roadmap work that can move, or once its class has spent its share (focus.allocation):
+      while its owner holds work under its class's share that can move (focus.allocationPolicy
+      work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks
+      in progress;
       a reopen of a verifying or done task is never held; --one-commit starts a one-commit fix all the same,
       and show keeps the mark on its status line
       verifying and done need --followups: the tasks the work leaves (a finding, a next step), or none

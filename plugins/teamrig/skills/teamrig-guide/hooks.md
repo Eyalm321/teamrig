@@ -1324,7 +1324,9 @@ in-progress, or waiting or verifying with every wait cleared, and, when never st
 task not started that comes after the waiting one, directly or through another unfinished task, stays untouched,
 and so do its closed tasks, those still waiting or verifying on a reason not cleared, and an unstarted one the
 [WIP rule](commands.md#teamrig-set) would hold at its start (Improvements behind Roadmap work that can move, or a class past its
-share of the week [focus.allocation]), so the push never sends a session past the team's ranking. The lead, while
+share of the week [focus.allocation] while it has work under its class's share that can move, or all week under
+`focus.allocationPolicy` `fixed`), so the push never sends a session past the team's ranking, and a session with
+nothing else to do is sent to work of a class past its share. The lead, while
 `leadBoundary` is on, is asked to hand code work to the session owning its area (`teamrig update <id> --owner
 <session>`) and work the rest. It asks at one stop only, never on a stop already sent back or while a context
 refresh is under way (the ask then waits for a later stop), and never in the budget's quiet hours or while its
