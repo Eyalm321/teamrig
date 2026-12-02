@@ -1,13 +1,18 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sha256Of } from '../adapters/terminals/protocol/spawn.ts';
 import type { PinnedHost, TerminalHostPin } from '../config/types.ts';
+import { nodeFileBytes } from '../core/file-bytes.ts';
+import { realSleep } from '../core/lock.ts';
 import { hostPinChanges } from './terminal-host-pins.ts';
 import { nodeTerminalHosts, terminalHostOps, type FoundVersion, type TerminalHostOps } from './terminal-host-repin.ts';
 import type { HostRunPorts } from './terminal-host-run.ts';
+
+const fileBytes = nodeFileBytes(realSleep);
+const readFile = async (path: string): Promise<Uint8Array | undefined> => await fileBytes.read(path);
 
 const roots: string[] = [];
 const POSIX = process.platform !== 'win32';
@@ -44,7 +49,7 @@ async function place(): Promise<Place> {
   roots.push(base);
   const root = join(base, 'host');
   await mkdir(root);
-  return { root, dir: join(base, 'copies'), ops: nodeTerminalHosts(process.env, process.pid) };
+  return { root, dir: join(base, 'copies'), ops: nodeTerminalHosts(process.env, process.pid, nodeFileBytes(realSleep)) };
 }
 
 /** Writes one version of a node host of `files` at `root`, and gives the pin of it. */
@@ -83,6 +88,24 @@ describe('terminalHostOps.found', () => {
     assert.deepEqual(found, { kind: 'found', version: { pin: { path, sha256: shaOf('program'), args: ['x'] } } });
   });
 
+  it('reads a host of one file as the check judges its pin, through a link too, so re-pin, run and check read the same bytes', async () => {
+    const { root, ops } = await place();
+    const target = join(root, 'host-1.0');
+    await writeFile(target, 'program');
+    const paths = [target];
+    // A file link needs a privilege Windows grants only in developer mode, so the link runs on POSIX alone.
+    if (process.platform !== 'win32') {
+      const link = join(root, 'host');
+      await symlink(target, link);
+      paths.push(link);
+    }
+    for (const path of paths) {
+      const found = await ops.found({ path, sha256: 'a'.repeat(64), args: [] });
+      assert.deepEqual(found, { kind: 'found', version: { pin: { path, sha256: shaOf('program'), args: [] } } }, path);
+      assert.equal(await hostPinChanges(join(root, 'copies'), readFile)({ path, sha256: shaOf('program'), args: [] }), undefined, path);
+    }
+  });
+
   it('refuses files that are gone, not what the manifest lists, or no manifest at all', async () => {
     const { root, ops } = await place();
     const pin = await install(root, '1.4.0', { 'host.mjs': capable(['1.0'], []), 'wire.mjs': 'export {};\n' });
@@ -105,6 +128,7 @@ describe('terminalHostOps.found', () => {
         reads += 1;
         return { kind: 'bytes', bytes: new TextEncoder().encode(`{"read":${reads}}`) };
       },
+      readFile: () => Promise.reject(new Error('one file')),
       stageFile: () => () => Promise.reject(new Error('staged')),
       stageBundle: () => () => Promise.reject(new Error('staged')),
       run: () => Promise.reject(new Error('run')),
@@ -159,7 +183,7 @@ describe('terminalHostOps.serves', () => {
     await rm(root, { recursive: true });
     const staged: TerminalHostPin = { ...old, staged: true };
     assert.deepEqual(await ops.serves(dir, staged), { kind: 'serves', interfaces: ['1.0'], requests: ['open'], compatible: true });
-    assert.equal(await hostPinChanges(dir)(staged), undefined);
+    assert.equal(await hostPinChanges(dir, readFile)(staged), undefined);
   });
 
   it('refuses a rolled-back pin whose copy is changed or gone, and check names it', async () => {
@@ -169,10 +193,10 @@ describe('terminalHostOps.serves', () => {
     const staged: TerminalHostPin = { ...old, staged: true };
     await writeFile(join(dir, old.sha256, 'host.mjs'), capable(['1.0'], ['open', 'close']));
     assert.equal((await ops.serves(dir, staged)).kind, 'failed');
-    assert.match((await hostPinChanges(dir)(staged)) ?? '', /changed host\.mjs$/);
+    assert.match((await hostPinChanges(dir, readFile)(staged)) ?? '', /changed host\.mjs$/);
     await ops.prune(dir, new Set());
     assert.equal((await ops.serves(dir, staged)).kind, 'failed');
-    assert.equal(await hostPinChanges(dir)(staged), 'its manifest is not there');
+    assert.equal(await hostPinChanges(dir, readFile)(staged), 'its manifest is not there');
   });
 
   it('runs a host of one file, and after a rollback its copy', { skip: !POSIX }, async () => {
@@ -188,7 +212,7 @@ describe('terminalHostOps.serves', () => {
     assert.equal((await ops.serves(dir, pin)).kind, 'failed');
     const staged: TerminalHostPin = { ...pin, staged: true };
     assert.deepEqual(await ops.serves(dir, staged), serves);
-    assert.equal(await hostPinChanges(dir)(staged), undefined);
+    assert.equal(await hostPinChanges(dir, readFile)(staged), undefined);
   });
 
   it('answers failed for a host of one file that is gone or is no file', async () => {

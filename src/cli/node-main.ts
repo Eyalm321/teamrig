@@ -161,7 +161,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     cpu: nodeHostCpu(),
     run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: deferred.terminalPrograms,
-    terminalHosts: nodeTerminalHosts(process.env, process.pid),
+    terminalHosts: nodeTerminalHosts(process.env, process.pid, nodeFileBytes(realSleep)),
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
       keeper: systemCredentialKeeper(
