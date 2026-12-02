@@ -120,7 +120,9 @@ export async function test(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const started = runtime.clock.now();
   const live = new LiveLog(runtime.files, log);
   // A queued run is timed from its step's start line: its wait for its turn in the queue prints nothing for long spells.
-  const idleFrom = place.queued ? { idleFrom: `${STEP_RUNNING}${queuedWhat(words)}` } : {};
+  // Only the line's start is matched: the label reaches the queue through a shell line, which may print it otherwise
+  // (cmd.exe expands %NAME% even inside double quotes), and before its step starts the queue prints nothing of the step's.
+  const idleFrom = place.queued ? { idleFrom: STEP_RUNNING } : {};
   const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
   const tookMs = runtime.clock.now() - started;
   const output = cleanOutput(result.output);

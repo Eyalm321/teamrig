@@ -9,7 +9,7 @@ import { CpuGate } from '../delivery/cpu.ts';
 import { nodeTreeKill } from '../delivery/tree-kill.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { commandLine, nodeShellRunner, unrunnableReason } from './shell.ts';
+import { commandLine, hasLineStarting, nodeShellRunner, unrunnableReason } from './shell.ts';
 
 const DIR = mkdtempSync(join(tmpdir(), 'teamrig-shell-'));
 const ENV = { ...process.env, TEAMRIG_PROBE: 'probe value' };
@@ -184,15 +184,25 @@ describe('nodeShellRunner idle stop (#1532)', () => {
     assert.equal(await gone(pid, 5_000), true, 'the process the command started is ended with it');
   });
 
-  it('times nothing before the idleFrom output, then stops a command silent after it (a queued run waiting its turn)', async () => {
+  it('times nothing before a line opening with idleFrom, then stops a command silent after it (a queued run waiting its turn)', async () => {
+    // The step's label as printed differs from the one the caller computed (cmd.exe expands %NAME% in it), and a line
+    // naming the start text mid-line is no start: only the line's opening counts.
     const command = script(
       'queued.mjs',
-      "process.stdout.write('waiting for the host lock\\n');\nsetTimeout(() => { process.stdout.write('12:00:00 UTC running: test: npm test\\n'); setInterval(() => {}, 1000); }, 2500);\n",
+      "process.stdout.write('waiting for the host lock (held by: running: build api)\\n');\nsetTimeout(() => { process.stdout.write('2030-01-08 12:00:00 UTC running: test: npm run x C:\\\\Users\\\\me (killed after 45m)\\n'); setInterval(() => {}, 1000); }, 2500);\n",
     );
     const idleMs = 1_000;
-    const { end, output } = await nodeShellRunner({ kill, cpu: calm }).run({ command, cwd: DIR, env: ENV, idleMs, idleFrom: 'running: test: npm test' });
-    assert.ok(output.includes('running: test: npm test'), `the wait past idleMs is not taken for a hang: ${output}`);
+    const { end, output } = await nodeShellRunner({ kill, cpu: calm }).run({ command, cwd: DIR, env: ENV, idleMs, idleFrom: 'running: ' });
+    assert.ok(output.includes('UTC running: test: npm run x'), `the wait past idleMs is not taken for a hang: ${output}`);
     assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+  });
+
+  it('finds a line opening with the start text, past a log stamp, and never one naming it mid-line', () => {
+    assert.equal(hasLineStarting('waiting\n2030-01-08 10:00:02 UTC running: test: npm test\n', 'running: '), true);
+    assert.equal(hasLineStarting('10:00:02 UTC running: x', 'running: '), true);
+    assert.equal(hasLineStarting('running: x\r\n', 'running: '), true);
+    assert.equal(hasLineStarting('2030-01-08 10:00:02 UTC waiting (held by: running: build api)\n', 'running: '), false);
+    assert.equal(hasLineStarting('', 'running: '), false);
   });
 
   it('never stops a silent command when idleMs is 0', async () => {

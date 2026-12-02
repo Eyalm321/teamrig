@@ -187,7 +187,11 @@ describe('teamrig test', () => {
   it("times a queued run's silence from its step's start line, and a bare run's from its start (#1532)", async () => {
     const { kit, shell } = harness();
     await kit.run(['test', '--', 'npm test'], { shell });
-    assert.equal(shell.ran[0]?.idleFrom, 'running: test: npm test', "the queue's wait for its turn is not timed");
+    assert.equal(shell.ran[0]?.idleFrom, 'running: ', "the queue's wait for its turn is not timed");
+    // The queue may print a label other than the one computed here (cmd.exe expands %NAME% inside double quotes), so
+    // only the start line's opening is waited for.
+    await kit.run(['test', '--', 'npm test -- %SUITE%'], { shell });
+    assert.equal(shell.ran[1]?.idleFrom, 'running: ');
     const bare = new FakeShell();
     await new CliHarness(TEAM, null).run(['test', '--', 'npm test'], { shell: bare });
     assert.equal(bare.ran[0]?.idleFrom, undefined);
