@@ -45,8 +45,14 @@ class FakeHost implements WakeHandHost {
     return '/work/app';
   }
 
+  /** When set, a `hook wake-lines` run answers only once this settles, as a slow run on a loaded host does. */
+  linesGate: Promise<void> | undefined;
+
   async cli(command: WakeCommand, stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<WakeRun> {
     this.calls.push({ command, stdin: JSON.parse(stdin), env, cwd });
+    if (command === 'wake-lines' && this.linesGate !== undefined) {
+      await this.linesGate;
+    }
     if (command === 'wake-dropped') {
       return { exitCode: 0, stdout: '' };
     }
@@ -289,6 +295,39 @@ describe('WakeHand while a turn runs (#2768)', () => {
     assert.deepEqual(await hand.flush(), { kind: 'woke', ids: [] });
     assert.deepEqual(host.submitted, [LINES, LINES]);
     assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'nothing left to submit');
+  });
+
+  it('submits lines a dropped prompt kept at the next look of the idle tab', async () => {
+    const { host, hand } = await heldHand();
+    assert.equal(hand.turnEnded('turn-1'), true);
+    host.dropReason = 'a prompt hook refused it';
+    assert.deepEqual(await hand.flush(), { kind: 'dropped', ids: [], reason: 'a prompt hook refused it' });
+    host.dropReason = undefined;
+    assert.deepEqual(await hand.tick(), { kind: 'woke', ids: [] });
+    assert.deepEqual(host.submitted, [LINES, LINES]);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'nothing left to submit');
+  });
+
+  it('submits lines a busy look handed after the turn ended at the next look of the idle tab', async () => {
+    const host = new FakeHost();
+    const hand = new WakeHand(host);
+    host.answer(WAIT_ASKS);
+    assert.deepEqual(await hand.tick(), { kind: 'waiting', recheckAt: null });
+    hand.turnStarted('turn-1');
+    host.asksChanged = 10;
+    host.answers = [linesRun(LINES)];
+    let answer: () => void = () => undefined;
+    host.linesGate = new Promise((settle) => {
+      answer = settle;
+    });
+    const look = hand.tick();
+    assert.equal(hand.turnEnded('turn-1'), true);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'the turn ended before the lines came');
+    answer();
+    assert.deepEqual(await look, { kind: 'held' });
+    assert.deepEqual(host.submitted, []);
+    assert.deepEqual(await hand.tick(), { kind: 'woke', ids: [] });
+    assert.deepEqual(host.submitted, [LINES]);
   });
 
   it('flushes nothing while a helper turn still runs', async () => {

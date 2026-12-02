@@ -67,7 +67,8 @@ export async function askedLinesOf(runtime: CliRuntime, event: HookEvent): Promi
  * askedLinesOf would show at the next tool end, recorded as shown and their asks spent the same way, as one JSON line
  * `{"text": ...}`, or nothing. The mod hands them to the model with the main loop's next tool result, or as a prompt
  * once the turn ends without one, so a line no longer waits on a tool-end hook process that a loaded host can time
- * out (the host drops its output, and the line waited for the turn's end).
+ * out (the host drops its output, and the line waited for the turn's end). The lines are recorded as shown here,
+ * before the mod holds them, so a mod reload while it holds them loses them: no later look quotes them again.
  */
 export async function wakeLines(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
