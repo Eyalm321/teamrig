@@ -155,8 +155,9 @@ Flags:
 - `--one-commit`: allowed only when setting `in-progress`: starts a one-commit fix that the WIP rule would hold. The
   rule (`focus.wip.mode`: `refuse`, `warn` or `off`) holds a start of work outside `focus.roadmapClass` and
   `focus.maintenanceClass` while its owner holds `focus.roadmapClass` work that can move (open or in progress, no wait,
-  every task it comes after finished), or until the week resets once its class has spent its `focus.allocation` share,
-  and any start past `focus.wip.maxInProgress` tasks in progress. A reopen of a verifying or done task is never held,
+  every task it comes after finished), or once its class has spent its `focus.allocation` share: under
+  `focus.allocationPolicy` `work-conserving`, the default, only while its owner holds work under its class's share that
+  can move, under `fixed` until the week resets; and any start past `focus.wip.maxInProgress` tasks in progress. A reopen of a verifying or done task is never held,
   as its owner is finishing started work; a wait or a dropped task going back to `in-progress` is held like a first
   start. An expedite task and a task the owner ordered are never held.
 - `--drop-approval`: gives up the approval a leader gave the task. A set that would clear it before its step ends
@@ -327,11 +328,12 @@ With `register.verifyGate` set to `warn`, either start goes through and a `WARN`
 with `--met`).
 
 The WIP rule (`focus.wip`) holds a start too: work outside the Roadmap and Maintenance classes waits while its owner
-holds Roadmap work that can move, or until the week resets once its class has spent its `focus.allocation` share, and
-no task starts past `focus.wip.maxInProgress` tasks in progress:
+holds Roadmap work that can move, or once its class has spent its `focus.allocation` share, as
+`focus.allocationPolicy` says, and no task starts past `focus.wip.maxInProgress` tasks in progress:
 
 ```text
 REFUSED T2 is Improvements work and api holds Roadmap work that can move: T1; work that first [focus.wip], or, for a one-commit fix, start it with --one-commit
+REFUSED T2 is Improvements work and Improvements has spent its share of the week, and api holds work under its class's share that can move: T5 (Maintenance); work that first [focus.allocationPolicy], or, for a one-commit fix, start it with --one-commit
 REFUSED T2 is Improvements work and Improvements has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit
 REFUSED api already has 3 tasks in progress, at the limit of 3 [focus.wip.maxInProgress]: finish T1, T3, T4 or put one back (--status open) before T2, or, for a one-commit fix, start it with --one-commit
 ```
@@ -340,8 +342,17 @@ REFUSED api already has 3 tasks in progress, at the limit of 3 [focus.wip.maxInP
 a verifying or done task is never held. With `focus.wip.mode` set to `warn`, the start goes through and a `WARN` line
 says the same; set to `off`, the share holds nothing either.
 
-A class has spent its share when the week's spend on it, as `teamrig budget` shows it, reaches its `focus.allocation`:
-a class the allocation leaves out is never held, and one allocated 0 is held from the week's start. The reading comes
+A class has spent its share when the week's spend on it, as `teamrig budget` shows it, reaches its `focus.allocation`.
+Under `focus.allocationPolicy` `work-conserving`, the default, a class past its share is held only while its owner
+holds a task that can move (open or in progress, no wait, every task it comes after finished) of a class still under
+its share, and the refusal names up to three of them with their class: a session with nothing else to do takes the
+share the other classes leave, so it never idles on the week's plan. Under `fixed`, the second refusal above never
+shows and a class past its share waits for the week's reset whatever else its owner can do. A class the allocation
+leaves out is never held and never holds another class's start. One allocated 0 means never: it has spent its share
+from the week's start and is held all week under either policy, as it borrows no share, and it never holds another
+class's start. Borrowing changes only which class may start, never how much is spent: the daily stop and the week's
+stop hold a borrowed start as they hold any other. `focus.allocationPolicy` is the owner's key: a
+session's edit of it is refused, and a value that is neither reads as `fixed`. The reading comes
 from the stored spend, so it lags the newest turns, and a week the meter does not fully reach reads short and may hold
 late. With the week or its rate unknown nothing is held for the share; a read that fails says so in a `WARN` line and
 holds nothing either.
@@ -8953,7 +8964,8 @@ the config has dropped, then `No task`: turns that named no task, helpers, and t
 turn's W goes to the tasks it names as `--task` counts it, so the rows add up to `the team`. `today` and `week` are in %
 of the whole week, as `allocation` is: a class has spent its share when `week` reaches `allocation`, not when it has
 taken that share of the spend so far. From then until the week resets, the WIP rule holds the starts of a class outside
-Roadmap and Maintenance ([set](#teamrig-set)). Without the week in W the block gives W only, and without the week's start today
+Roadmap and Maintenance as `focus.allocationPolicy` says: under `work-conserving`, the default, only while their owner
+holds work under its class's share that can move ([set](#teamrig-set)). Without the week in W the block gives W only, and without the week's start today
 only; a note says when the meter does not reach back to that start, so the week's W is short. It is left out when the
 register cannot be read, and from `--day`, `--task`, the tables and the view of one session.
 
