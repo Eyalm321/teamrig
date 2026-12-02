@@ -4792,7 +4792,7 @@ The new tab takes the focus only when you typed the command yourself, outside Cl
 team of the tree has its meeting open. An `open` a session runs (a hire, say), `owner wake` during a meeting, the
 idle pass's reopen, the context refresh's restart and [teamrig restore](#teamrig-restore) all leave the focus on the
 tab you were in: tmux opens the window behind (`new-window -d`), macOS Terminal opens the tab without coming to the
-front, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
+front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
 were in the focus back (Windows may still refuse that last step; the tab selection holds). gnome-terminal, konsole
 and x-terminal-emulator have no way to keep it: their new tab comes to the front. `meet` and the meeting's own tab
 always take the focus.
@@ -4870,7 +4870,7 @@ Flags:
   folder it ran in when that was not the team's. It measures that session as `hire` does and refuses, with why, when
   it is gone, over `hiring.resumeMaxTokens` or idle over `hiring.resumeMaxIdleDays`. A closed session needs no
   `--resume`; with it, it refuses rather than open fresh.
-- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `gnome-terminal`, `konsole`,
+- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `iterm2`, `gnome-terminal`, `konsole`,
   `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no

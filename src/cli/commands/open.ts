@@ -49,6 +49,7 @@ export const TERMINAL_LABELS: Readonly<Record<Terminal, string>> = {
   tmux: 'tmux window',
   'windows-terminal': 'Windows Terminal tab',
   'macos-terminal': 'Terminal window',
+  iterm2: 'iTerm2 tab',
   'gnome-terminal': 'GNOME Terminal tab',
   konsole: 'Konsole tab',
   'x-terminal-emulator': 'terminal window',
