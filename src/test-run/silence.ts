@@ -40,8 +40,11 @@ export interface WatchedChild extends HeldProcess {
   once(event: 'error', listener: (error: Error) => void): unknown;
 }
 
-/** Where each chunk the run prints goes as it comes, by the stream it came on. */
-export type OnOutput = (stream: 'out' | 'err', chunk: Buffer) => void;
+/**
+ * Where each chunk the run prints goes as it comes, by the stream it came on: a string when the stream has an encoding
+ * set (the shell runner sets utf8), else a Buffer.
+ */
+export type OnOutput = (stream: 'out' | 'err', chunk: string | Buffer) => void;
 
 /**
  * Hands on the run's output and kills it with every process it started once it prints nothing for `idleMs` (0: never); settles
@@ -107,11 +110,11 @@ export function watchSilence(
         timer = arm();
       }
     };
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout.on('data', (chunk: string | Buffer) => {
       onOutput('out', chunk);
       heard();
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr.on('data', (chunk: string | Buffer) => {
       onOutput('err', chunk);
       heard();
     });
