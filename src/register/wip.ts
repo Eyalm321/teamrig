@@ -45,7 +45,7 @@ export interface WipStart {
   readonly goals?: ReadonlyMap<string, SlicedGoal>;
 }
 
-/** Roadmap work its owner can take up now: open or in progress, with nothing holding it back. */
+/** Work its owner can take up now, of any class: open or in progress, with nothing holding it back. */
 function movesNow(task: Task, context: WaitContext): boolean {
   return (task.status === 'open' || task.status === 'in-progress') && canMove(task, context);
 }
