@@ -3,13 +3,18 @@ import { keptManifestPath } from '../adapters/terminals/protocol/bundle-stage.ts
 import type { CheckedBundle, ReadBundleFile } from '../adapters/terminals/protocol/bundle.ts';
 import { bundleTransport } from '../adapters/terminals/protocol/bundle.ts';
 import { askCapabilities, type Known, type Transport } from '../adapters/terminals/protocol/client.ts';
-import { BUNDLE_BYTES_CAP } from '../adapters/terminals/protocol/manifest.ts';
 import { pinnedTransport, type PinnedRunPorts } from '../adapters/terminals/protocol/spawn.ts';
 import type { PinnedHost, TerminalHostPin } from '../config/types.ts';
+import type { OneFileRead } from './terminal-host-pins.ts';
 
 /** What a pinned host's run uses of the system. */
 export interface HostRunPorts extends Pick<PinnedRunPorts, 'run' | 'env'> {
   readonly read: ReadBundleFile;
+  /**
+   * Reads a host of one file whole, as `teamrig check` judges its pin (`hostPinChanges`): through a link, and past the
+   * cap of a bundle's files, so a pin is run, re-pinned and checked on the same bytes.
+   */
+  readonly readFile: OneFileRead;
   /** The stages of the copies in a team's folder of them. */
   readonly stageFile: (dir: string) => PinnedRunPorts['stage'];
   readonly stageBundle: (dir: string) => (bundle: CheckedBundle) => Promise<string>;
@@ -48,13 +53,7 @@ export function hostTransport(dir: string, pin: TerminalHostPin, ports: HostRunP
     return bundleTransport(source.pin, { read: source.read, stage: ports.stageBundle(dir), run: ports.run, env: ports.env, node: ports.node, platform: ports.platform });
   }
   return pinnedTransport(source.pin, {
-    read: async (path) => {
-      const reading = await source.read(dirname(path), basename(path), BUNDLE_BYTES_CAP);
-      if (reading.kind === 'refused') {
-        throw new Error(`its file ${reading.why}`);
-      }
-      return reading.kind === 'bytes' ? reading.bytes : undefined;
-    },
+    read: async (path) => await ports.readFile(path),
     stage: ports.stageFile(dir),
     run: ports.run,
     env: ports.env,
