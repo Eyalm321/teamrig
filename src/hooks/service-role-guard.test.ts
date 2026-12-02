@@ -332,6 +332,18 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.equal(await decide(call('Write', { file_path: CONFIG, content: other }), env({ text })), undefined);
   });
 
+  it('refuses an Edit of focus.allocationPolicy alone, and passes one of a focus key beside it (#2769)', async () => {
+    const focused = JSON.stringify({ ...base, focus: { allocationPolicy: 'fixed', wip: { mode: 'refuse' } } }, null, 2);
+    const flip = { old_string: '"allocationPolicy": "fixed"', new_string: '"allocationPolicy": "work-conserving"' };
+    const output = decisionOf(await outputOf(call('Edit', { file_path: CONFIG, ...flip }), env({ text: focused })));
+    assert.equal(output?.decision, 'deny');
+    assert.ok(output?.reason.includes('changes focus.allocationPolicy in the team config'), output?.reason ?? '');
+    const wip = { old_string: '"mode": "refuse"', new_string: '"mode": "warn"' };
+    assert.equal(await decide(call('Edit', { file_path: CONFIG, ...wip }), env({ text: focused })), undefined);
+    assert.deepEqual(changedGatedKeys(focused, JSON.stringify({ ...base, focus: { wip: { mode: 'refuse' } } })), ['focus.allocationPolicy']);
+    assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, focus: { allocationPolicy: 'work-conserving' } })), ['focus.allocationPolicy'], 'adding it is a change too');
+  });
+
   it('reads a key the config lacks as unset, so adding or removing one is a change', () => {
     assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], alerts: { webhookEnv: 'X' } })), ['alerts']);
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, exec: undefined })), ['exec']);
