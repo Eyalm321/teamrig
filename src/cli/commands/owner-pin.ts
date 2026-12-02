@@ -132,7 +132,7 @@ async function writePin(runtime: CliRuntime, kit: Kit, dir: string, plan: Plan, 
     }
     const hosts = isRecord(file['terminalHosts']) ? file['terminalHosts'] : {};
     const next = { ...file, terminalHosts: { ...hosts, [plan.name]: entryJson(plan.next) } };
-    const { terminalHosts } = checkedNextConfig(next);
+    const { terminalHosts } = checkedNextConfig(next, runtime.userHome);
     const backup = await writer.write(next, PIN_BACKUP_NAME);
     try {
       await runtime.terminalHosts.prune(dir, keptShas(terminalHosts));
@@ -159,7 +159,7 @@ export async function ownerPin(args: ParsedArgs, runtime: CliRuntime): Promise<E
   const { team } = await findTeam(runtime);
   const kit = await openKit(runtime, team);
   const file = await configFileJson(runtime, kit.load.path);
-  const pins = checkedWholeConfig(file).terminalHosts;
+  const pins = checkedWholeConfig(file, runtime.userHome).terminalHosts;
   const pin = Object.hasOwn(pins, name) ? pins[name] : undefined;
   if (pin === undefined) {
     const known = Object.keys(pins);
