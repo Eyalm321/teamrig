@@ -188,14 +188,20 @@ export class WakeHand {
     return { kind: 'woke', ids: [] };
   }
 
-  /** One look; never rejects. */
+  /**
+   * One look; never rejects. An idle tab with lines still held submits them first: a dropped prompt kept them, or a
+   * busy look handed them after the turn's end had flushed; either way no tool call or turn end may come to take them.
+   */
   async tick(): Promise<WakeTick> {
     if (this.checking) {
       return { kind: 'overlap' };
     }
     this.checking = true;
     try {
-      return this.turns.size > 0 ? await this.busyLook() : await this.step();
+      if (this.turns.size > 0) {
+        return await this.busyLook();
+      }
+      return this.pending === undefined ? await this.step() : await this.flush();
     } catch (error) {
       return { kind: 'failed', error: messageOf(error) };
     } finally {
