@@ -1,9 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runGit } from '../core/git-run.ts';
 import { runsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { Location } from '../push-guard/location.ts';
-import { credentialReadFindings, NO_SEARCH_START, type SearchStart } from './credential-reads.ts';
+import { credentialReadFindings, gitWorkTree, NO_SEARCH_START, type SearchStart } from './credential-reads.ts';
 
 /** The checkout the lines start in, as the walker resolves it. */
 const CHECKOUT = new Location('C:/w', 'C:/u').dir;
@@ -247,5 +251,28 @@ describe('credentialReadFindings', () => {
     assert.deepEqual(credentialReadFindings(line, runs, NO_SEARCH_START), []);
     const took = performance.now() - started;
     assert.ok(took < 2_000, `took ${Math.round(took)} ms`);
+  });
+});
+
+describe('gitWorkTree', () => {
+  it('answers yes in a work tree and no in a plain folder, whatever repository the environment names', () => {
+    const root = mkdtempSync(join(tmpdir(), 'teamrig-work-tree-'));
+    const saved = process.env['GIT_DIR'];
+    try {
+      const tree = join(root, 'tree');
+      const plain = join(root, 'plain');
+      mkdirSync(tree);
+      mkdirSync(plain);
+      assert.equal(runGit(tree, ['init', '-q']).status, 0);
+      assert.equal(gitWorkTree(tree), true);
+      assert.equal(gitWorkTree(plain), false);
+      // A git hook's GIT_DIR would make any folder read as that repository's work tree.
+      process.env['GIT_DIR'] = join(tree, '.git');
+      assert.equal(gitWorkTree(plain), false);
+    } finally {
+      if (saved === undefined) delete process.env['GIT_DIR'];
+      else process.env['GIT_DIR'] = saved;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

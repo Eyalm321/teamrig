@@ -1,5 +1,5 @@
+import { runGit } from '../core/git-run.ts';
 import { SHIP_TOKEN, TOKEN_PREFIX } from '../issues/token-names.ts';
-import { spawnSync } from 'node:child_process';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
 import { isStaticWord, type ShellWord } from '../push-guard/tokenizer.ts';
 import type { SecretFinding } from './findings.ts';
@@ -139,10 +139,13 @@ export interface SearchStart {
   readonly inWorkTree: (dir: string) => boolean;
 }
 
-/** Git's own answer, so an empty or broken `.git` that git skips is no work tree; any failure reads as none. */
+/**
+ * Git's own answer, so an empty or broken `.git` that git skips is no work tree; any failure, and a git that gives no
+ * answer, reads as none. It runs through the kit's git runner, which drops the variables that point git elsewhere.
+ */
 export function gitWorkTree(dir: string): boolean {
-  const result = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir, windowsHide: true, encoding: 'utf8', timeout: WORK_TREE_TIMEOUT_MS });
-  return result.status === 0 && result.stdout.trim() === 'true';
+  const run = runGit(dir, ['rev-parse', '--is-inside-work-tree'], WORK_TREE_TIMEOUT_MS);
+  return run.status === 0 && run.unanswered === undefined && run.stdout.trim() === 'true';
 }
 
 /** Well inside a guard's time limit; a git slower than this leaves the credential name refused. */
