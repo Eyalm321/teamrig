@@ -125,6 +125,11 @@ export function parseWakeLines(stdout: string): string | undefined {
   }
 }
 
+/** The env a wake command's CLI run gets over the host's own: the session and project folder the hooks read. */
+function wakeEnv(sessionId: string, root: string): Readonly<Record<string, string>> {
+  return { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -215,7 +220,7 @@ export class WakeHand {
     }
     asks.seenAt = changedAt;
     const [sessionId, cwd, root] = await Promise.all([this.host.sessionId(), this.host.cwd(), this.host.root()]);
-    const env = { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
+    const env = wakeEnv(sessionId, root);
     const run = await this.host.cli('wake-lines', JSON.stringify({ session_id: sessionId, cwd }), env, cwd);
     if (run.exitCode !== 0) {
       return { kind: 'failed', error: `hook wake-lines exited ${run.exitCode}: ${run.stdout.trim().slice(0, 200)}` };
@@ -233,7 +238,7 @@ export class WakeHand {
       return { kind: 'quiet' };
     }
     const [sessionId, cwd, root] = await Promise.all([this.host.sessionId(), this.host.cwd(), this.host.root()]);
-    const env = { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
+    const env = wakeEnv(sessionId, root);
     const run = await this.host.cli('wake-check', JSON.stringify({ session_id: sessionId, cwd }), env, cwd);
     const answer = run.exitCode === 0 ? parseWakeAnswer(run.stdout) : undefined;
     if (answer === undefined) {
