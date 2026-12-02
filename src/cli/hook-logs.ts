@@ -2,7 +2,7 @@ import { DEFAULT_LOCK } from '../config/defaults.ts';
 import { AgedLogFile, type RecordKey } from '../core/aged-log.ts';
 import { stringField } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
-import { hostSessionOf } from '../core/host-session.ts';
+import { markHostSessionOf } from '../inbox/marks.ts';
 import type { CliRuntime } from './runtime.ts';
 import { fileLockOf } from './file-locks.ts';
 
@@ -28,13 +28,13 @@ function filesOf(paths: TeamPaths, log: HookLog): { readonly live: string; reado
 }
 
 /**
- * The key inbox/shown.ts takes a shown mark's newest by: its inbox and Claude Code session. A mark naming no session
+ * The key inbox/shown.ts takes a shown mark's newest by: its inbox and host session. A mark naming no session
  * is no key's, so it stays until it ages out; `lastShownOf` (newest on an inbox, any session) still finds its own.
  */
 const shownMarkKey: RecordKey = (record) => {
   const area = stringField(record, 'area');
-  const hostSession = hostSessionOf(record, 'claudeSession');
-  return area === undefined || hostSession === undefined ? undefined : JSON.stringify([area, hostSession]);
+  const hostSession = markHostSessionOf(record);
+  return area === undefined || typeof hostSession !== 'string' ? undefined : JSON.stringify([area, hostSession]);
 };
 
 /**
