@@ -94,7 +94,7 @@ describe('terminalHostOps.found', () => {
     await writeFile(target, 'program');
     const paths = [target];
     // A file link needs a privilege Windows grants only in developer mode, so the link runs on POSIX alone.
-    if (process.platform !== 'win32') {
+    if (POSIX) {
       const link = join(root, 'host');
       await symlink(target, link);
       paths.push(link);
@@ -170,7 +170,7 @@ describe('terminalHostOps.serves', () => {
 
   it('runs a host on the short environment alone', async () => {
     const { root, dir } = await place();
-    const ops = nodeTerminalHosts({ ...process.env, TEAMRIG_SECRET: 'x', NODE_OPTIONS: '--no-warnings' }, process.pid);
+    const ops = nodeTerminalHosts({ ...process.env, TEAMRIG_SECRET: 'x', NODE_OPTIONS: '--no-warnings' }, process.pid, fileBytes);
     const text = program("{ interface: '1.0', requests: [], interfaces: ['1.' + Number('TEAMRIG_SECRET' in process.env || 'NODE_OPTIONS' in process.env)], seesDraft: true }");
     const pin = await install(root, '1.4.0', { 'host.mjs': text });
     assert.deepEqual(await ops.serves(dir, pin), { kind: 'serves', interfaces: ['1.0'], requests: [], compatible: true });
@@ -199,9 +199,16 @@ describe('terminalHostOps.serves', () => {
     assert.equal(await hostPinChanges(dir, readFile)(staged), 'its manifest is not there');
   });
 
-  it('runs a host of one file, and after a rollback its copy', { skip: !POSIX }, async () => {
+  it('runs a host of one file, and after a rollback its copy', async () => {
     const { root, dir, ops } = await place();
     const path = join(root, 'host');
+    // The host here is a shell script, which Windows cannot run as a program: there the spec checks only that bytes
+    // other than the pin's never run, and the runs stay POSIX-only.
+    if (!POSIX) {
+      await writeFile(path, 'newer');
+      assert.equal((await ops.serves(dir, { path, sha256: shaOf('older'), args: [] })).kind, 'failed');
+      return;
+    }
     const answer = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { interface: '1.0', requests: ['open'], interfaces: ['1.0'], seesDraft: false } });
     const text = `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '${answer}'\n`;
     await writeFile(path, text);
@@ -222,7 +229,8 @@ describe('terminalHostOps.serves', () => {
     assert.equal((await ops.serves(dir, pin)).kind, 'failed');
     await mkdir(path);
     const folder = await ops.serves(dir, pin);
-    assert.match(folder.kind === 'failed' ? folder.why : '', /its file /);
+    // A folder is read as the check reads a one-file pin, which names the read that failed.
+    assert.match(folder.kind === 'failed' ? folder.why : '', /could not read or copy the terminal program /);
   });
 });
 
