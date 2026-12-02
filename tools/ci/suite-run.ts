@@ -1,20 +1,9 @@
 import { spawn } from 'node:child_process';
 import { nodeTreeKill, type TreeKill } from '../../src/delivery/tree-kill.ts';
-import { BUSY_STRETCH, silenceHostCpu, watchSilence, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
+import { silenceHostCpu, watchSilence, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
 
 /** How the suite run ended: it exited with this status, or printed nothing for `silentMs` and was killed with its tree. */
 export type SuiteEnd = { readonly kind: 'exited'; readonly status: number | null } | { readonly kind: 'idle'; readonly silentMs: number };
-
-/** Reads whether the host is busy when the suite falls silent: a look finding no CPU room means busy. */
-export type SuiteHostCpu = SilenceHostCpu;
-
-export { BUSY_STRETCH };
-
-/** The host reading the coverage gate uses: the queue's default heavy-step CPU share, as CI reads no team config. */
-export const suiteHostCpu = silenceHostCpu;
-
-/** The running suite, as the watch reads and kills it: Node's child process, or a fake in tests. */
-export type SuiteChild = WatchedChild;
 
 /** Where the suite's output is echoed as it comes. */
 export interface SuiteEcho {
@@ -35,7 +24,7 @@ export interface SuiteRequest {
  * Echoes the suite's output and kills it with every process it started once it prints nothing for `idleMs`, a busy
  * host stretching the limit (`watchSilence`); settles when the suite has closed and any kill is done.
  */
-export async function watchSuite(child: SuiteChild, idleMs: number, kill: TreeKill, echo: SuiteEcho, cpu: SuiteHostCpu): Promise<SuiteEnd> {
+export async function watchSuite(child: WatchedChild, idleMs: number, kill: TreeKill, echo: SuiteEcho, cpu: SilenceHostCpu): Promise<SuiteEnd> {
   const end = await watchSilence(child, idleMs, kill, (stream, chunk) => (stream === 'out' ? echo.out : echo.err).write(chunk), cpu);
   return end.kind === 'idle' ? end : { kind: 'exited', status: end.code };
 }
@@ -49,7 +38,8 @@ export function runSuite(
   platform: NodeJS.Platform = process.platform,
   kill: TreeKill = nodeTreeKill(platform),
   echo: SuiteEcho = { out: process.stdout, err: process.stderr },
-  cpu: SuiteHostCpu = suiteHostCpu(),
+  // The queue's default heavy-step CPU share, as CI reads no team config.
+  cpu: SilenceHostCpu = silenceHostCpu(),
 ): Promise<SuiteEnd> {
   const child = spawn(request.program, [...request.args], {
     cwd: request.cwd,
