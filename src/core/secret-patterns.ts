@@ -139,33 +139,29 @@ function isScriptPath(value: string): boolean {
   return SCRIPT_PATH.test(value);
 }
 
-/** A shipping carrier's parcel template id: the carrier, then `_`-joined parts (`USPS_FlatRatePaddedEnvelope`, `FedEx_Box_10kg`). */
-const CARRIER_TEMPLATE_ID = /^(?:usps|ups|fedex|dhl(?:ec)?)(?:_[a-z0-9]+)+$/i;
+/** One `_`-joined part of a name given to a token key: letters alone, or a short number with an optional unit (`10kg`). */
+const NAME_PART = /^(?:[a-z]+|\d{1,4}[a-z]{0,3})$/i;
 
-/** One part of a carrier template id after the carrier: letters alone, or a short size with an optional unit (`10kg`). */
-const CARRIER_TEMPLATE_PART = /^(?:[a-z]+|\d{1,4}[a-z]{0,3})$/i;
-
-/** The longest carrier template id let through, in characters and in `_`-joined parts, carrier included. */
-const CARRIER_TEMPLATE_MAX = { chars: 48, parts: 6 } as const;
+/** The longest such name let through, in characters and in `_`-joined parts. */
+const NAME_MAX = { chars: 48, parts: 6 } as const;
 
 /** The key word a match of the assigned-secret pattern starts with: `token`, `password`, `api_key`. */
 const KEY_WORD = /^[\w-]+/;
 
 /**
- * True when `value` is a shipping carrier's parcel template id given to a plain `token` key, as a fulfillment config
- * does: the carrier, then parts that are letters alone or a short size, so no part holds a random run of letters and
- * digits, within a short length. Under any other key word (password, secret, api key) a value of carrier-then-words
- * shape may be a passphrase, so it is still a secret; so is a value with no carrier first, or a part mixing letters
- * and digits beyond a size.
+ * True when `value`, given to a plain `token` key, is a name made of `_`-joined parts, each letters alone or a short
+ * number with an optional unit, within a short length: an enum such as a parcel template id (`FlatRate_Box_10kg`), with
+ * no vendor list. No part holds a random run of letters and digits. Under any other key word (password, secret, api
+ * key) the same shape may be a passphrase, so it is still a secret.
  */
-function isCarrierTemplateId(value: string, match: RegExpMatchArray): boolean {
+function isTokenKeyName(value: string, match: RegExpMatchArray): boolean {
   const parts = value.split('_');
   return (
     KEY_WORD.exec(match[0])?.[0].toLowerCase() === 'token' &&
-    value.length <= CARRIER_TEMPLATE_MAX.chars &&
-    parts.length <= CARRIER_TEMPLATE_MAX.parts &&
-    CARRIER_TEMPLATE_ID.test(value) &&
-    parts.slice(1).every((part) => CARRIER_TEMPLATE_PART.test(part))
+    value.length <= NAME_MAX.chars &&
+    parts.length >= 2 &&
+    parts.length <= NAME_MAX.parts &&
+    parts.every((part) => NAME_PART.test(part))
   );
 }
 
@@ -182,7 +178,7 @@ export const ASSIGNED_SECRET = {
   description: 'literal value assigned to a secret-like name',
   pattern: /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|secret|token|api[_-]?key|access[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
   secretGroup: 2,
-  isAllowedValue: (value, match) => isIdentifierName(value) || isCoordinationId(value, match) || isScriptPath(value) || isCarrierTemplateId(value, match),
+  isAllowedValue: (value, match) => isIdentifierName(value) || isCoordinationId(value, match) || isScriptPath(value) || isTokenKeyName(value, match),
 } satisfies SecretPattern;
 
 /**
