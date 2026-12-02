@@ -3,15 +3,16 @@ import { basename, dirname, join } from 'node:path';
 import { readBundleFile } from '../adapters/terminals/protocol/bundle-files.ts';
 import { bundleStage } from '../adapters/terminals/protocol/bundle-stage.ts';
 import { readBundle, type BundleReading, type ReadBundleFile } from '../adapters/terminals/protocol/bundle.ts';
-import { BUNDLE_BYTES_CAP, MANIFEST_BYTES_CAP, type HostManifest } from '../adapters/terminals/protocol/manifest.ts';
+import { MANIFEST_BYTES_CAP, type HostManifest } from '../adapters/terminals/protocol/manifest.ts';
 import { PROTOCOL_OUTPUT_CAP_BYTES, PROTOCOL_TIME_LIMIT_MS, sha256Of } from '../adapters/terminals/protocol/spawn.ts';
 import { privateStage } from '../adapters/terminals/protocol/stage.ts';
 import { speaksOurMajor } from '../adapters/terminals/protocol/wire.ts';
 import type { PinnedHost, TerminalHostPin } from '../config/types.ts';
 import { errorMessage, errorCode } from '../core/guards.ts';
+import type { FileBytes } from '../core/file-bytes.ts';
 import type { Env } from '../core/home.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
-import { keptManifest } from './terminal-host-pins.ts';
+import { keptManifest, type OneFileRead } from './terminal-host-pins.ts';
 import { hostCapabilities, type HostRunPorts } from './terminal-host-run.ts';
 
 /** One version of a host: what a pin of it names, and for a host of a manifest its version text and its files' hashes. */
@@ -64,14 +65,18 @@ function bundleVersion(pin: PinnedHost, reading: BundleReading): FoundVersion {
   }
 }
 
-async function foundVersion(pin: PinnedHost, read: ReadBundleFile, platform: NodeJS.Platform): Promise<FoundVersion> {
-  const path = 'path' in pin ? pin.path : pin.manifest;
-  const reading = await read(dirname(path), basename(path), 'path' in pin ? BUNDLE_BYTES_CAP : MANIFEST_BYTES_CAP);
+async function foundVersion(pin: PinnedHost, read: ReadBundleFile, readFile: OneFileRead, platform: NodeJS.Platform): Promise<FoundVersion> {
+  if ('path' in pin) {
+    const bytes = await readFile(pin.path);
+    return bytes === undefined ? refused(`${pin.path} is not there`) : { kind: 'found', version: { pin: { ...pin, sha256: sha256Of(bytes) } } };
+  }
+  const path = pin.manifest;
+  const reading = await read(dirname(path), basename(path), MANIFEST_BYTES_CAP);
   if (reading.kind !== 'bytes') {
     return refused(reading.kind === 'missing' ? `${path} is not there` : `${path} ${reading.why}`);
   }
-  const now: PinnedHost = { ...pin, sha256: sha256Of(reading.bytes) };
-  return 'path' in now ? { kind: 'found', version: { pin: now } } : bundleVersion(now, await readBundle(now, { read, platform }));
+  const now = { ...pin, sha256: sha256Of(reading.bytes) };
+  return bundleVersion(now, await readBundle(now, { read, platform }));
 }
 
 async function prune(dir: string, keep: ReadonlySet<string>): Promise<void> {
@@ -97,7 +102,7 @@ export function terminalHostOps(ports: HostRunPorts): TerminalHostOps {
   return {
     found: async (pin) => {
       try {
-        return await foundVersion(pin, ports.read, ports.platform);
+        return await foundVersion(pin, ports.read, ports.readFile, ports.platform);
       } catch (error) {
         return refused(`its files cannot be read: ${errorMessage(error)}`);
       }
@@ -115,11 +120,15 @@ export function terminalHostOps(ports: HostRunPorts): TerminalHostOps {
   };
 }
 
-/** The real operations: this machine's files, each run held to the protocol's limits of time and output. */
-export function nodeTerminalHosts(env: Env, pid: number): TerminalHostOps {
+/**
+ * The real operations: this machine's files, each run held to the protocol's limits of time and output. `fileBytes`
+ * reads a host of one file, as `teamrig check` does.
+ */
+export function nodeTerminalHosts(env: Env, pid: number, fileBytes: Pick<FileBytes, 'read'>): TerminalHostOps {
   const suffix = String(pid);
   return terminalHostOps({
     read: readBundleFile,
+    readFile: async (path) => await fileBytes.read(path),
     stageFile: (dir) => privateStage(dir, suffix),
     stageBundle: (dir) => bundleStage(dir, suffix),
     run: nodeProgramRunner(PROTOCOL_TIME_LIMIT_MS, PROTOCOL_OUTPUT_CAP_BYTES),
