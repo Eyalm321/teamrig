@@ -134,7 +134,7 @@ function servedOwnerWait({ task, team, tree }: OwnerWait, served: ServedText): S
     waits: task.waits.map(servedWait),
     due: servedDue(task.id, tree),
     // Its texts are scanned under the batch's key, so a cut names `web/T5` apart from the reader's own `T5`.
-    card: task.card === null ? null : { ...servedCard(served, key, task.card), run: servedRun(task.card.run, task.audits) },
+    card: task.card === null ? null : { ...servedCard(served, key, task.card, task.securityVerdict), run: servedRun(task.card.run, task.audits) },
     frees: unblockedBy(task, tree)
       .filter((freed) => freed.id !== task.id)
       .map((freed) => servedNeed(freed.id, tree)),
