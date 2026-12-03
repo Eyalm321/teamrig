@@ -125,7 +125,7 @@ function printedValues(json: string, depth: number): string[] | undefined {
   if (parsed === undefined) return undefined;
   const values: string[] = [];
   const held: string[] = [];
-  walk(parsed, 0, values, held);
+  walk(parsed, values, held);
   if (values.length === 0 && held.length === 0) return [];
   const literals = new Map<string, string[]>();
   for (const [, raw = ''] of json.matchAll(STRING_LITERAL)) {
@@ -142,7 +142,7 @@ function escaped(text: string): string {
   return JSON.stringify(text).slice(1, -1);
 }
 
-/** How deep a walk goes into nested objects, arrays and JSON strings: a dump nests a few levels, never hundreds. */
+/** How deep `printedValues` reads JSON held as a string inside JSON: a dump nests a few such strings, never hundreds. */
 const MAX_DEPTH = 16;
 
 function parseJson(text: string): unknown {
@@ -156,21 +156,24 @@ function parseJson(text: string): unknown {
 
 /**
  * Collects the password values a parsed JSON value holds at any depth into `values`, and each string that looks like
- * a JSON object into `held`, to read as JSON of its own.
+ * a JSON object into `held`, to read as JSON of its own. It walks with a stack of its own and no depth cap, in the
+ * order a recursive walk would: a DOM dump of a real page nests deeper than any small cap, and `JSON.parse` has already
+ * bounded what the value holds.
  */
-function walk(node: unknown, depth: number, values: string[], held: string[]): void {
-  if (depth > MAX_DEPTH) return;
-  if (typeof node === 'string') {
-    if (node.trimStart().startsWith('{')) held.push(node);
-    return;
+function walk(root: unknown, values: string[], held: string[]): void {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node === 'string') {
+      if (node.trimStart().startsWith('{')) held.push(node);
+    } else if (Array.isArray(node)) {
+      for (let index = node.length - 1; index >= 0; index -= 1) stack.push(node[index]);
+    } else if (isRecord(node)) {
+      if (typeof node['value'] === 'string' && marksPassword(node)) values.push(node['value']);
+      const children = Object.values(node);
+      for (let index = children.length - 1; index >= 0; index -= 1) stack.push(children[index]);
+    }
   }
-  if (Array.isArray(node)) {
-    for (const item of node) walk(item, depth + 1, values, held);
-    return;
-  }
-  if (!isRecord(node)) return;
-  if (typeof node['value'] === 'string' && marksPassword(node)) values.push(node['value']);
-  for (const child of Object.values(node)) walk(child, depth + 1, values, held);
 }
 
 function marksPassword(record: JsonRecord): boolean {

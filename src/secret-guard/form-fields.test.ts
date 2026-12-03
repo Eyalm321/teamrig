@@ -47,6 +47,16 @@ describe('FormFields', () => {
     assert.deepEqual(values(join("{'type':'password'} {\"type\":\"password\",\"value\":\"", PASSWORD, '"}')), [PASSWORD]);
   });
 
+  it('finds a password input 20 element levels deep in a DOM-like dump, and redacts it', () => {
+    let node: unknown = { tag: 'input', type: 'password', name: 'p', value: PASSWORD };
+    for (let level = 0; level < 20; level += 1) node = { tag: 'div', children: [node] };
+    const text = JSON.stringify(node);
+    assert.deepEqual(values(text), [PASSWORD]);
+    const result = redacted(text);
+    assert.ok(typeof result.stdout === 'string' && !result.stdout.includes(PASSWORD));
+    assert.deepEqual(result.classes, ['value of a password field']);
+  });
+
   it('walks a nested password-field object after a stray brace that never closes', () => {
     const text = join('a { opens here\n{"type":"password","attrs":{"a":1},"value":"', PASSWORD, '"}');
     assert.deepEqual(values(text), [PASSWORD]);
