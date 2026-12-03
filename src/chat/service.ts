@@ -7,14 +7,17 @@ import type { ChatPort, ChatSend } from '../plugin-api/chat.ts';
 import type { NoticeKind } from './kind.ts';
 import { buildNotice, type BuildDeps, type NoticeInput } from './notice.ts';
 import { EMPTY_OUTBOX, MAX_RETRIES, planOutbox, takeDue, type Delivery, type OutboxState } from './outbox.ts';
+import { unsafeShape } from './redact.ts';
 import { appendNoticeRows, readNoticeRows, type NoticeRow } from './table.ts';
 
 /**
  * Sends the team's chat notices (#2473 slice 1): the one way a notice leaves the machine. Only a team's lead and the
  * host's alert jobs send (D1); a worker reaches the user through its leader. A notice goes to the chat connectors its
  * kind is mapped to (option C), through the outbox's caps and digests; a connector's `retry-after` is waited out, a
- * `refused` or `failed` send is told to the sender's lead once and never sent again, and each message taken is a row
- * of the notice table. The local notices stay as they are: this is beside them, never in their place.
+ * `refused`, `unknown` or `failed` send is told to the sender's lead once and never sent again (an `unknown` one may
+ * have arrived, so a resend could double it), save that a body whose marks the app refused goes once more as plain
+ * text. Each message is checked once more just before it goes, and each message taken is a row of the notice table.
+ * The local notices stay as they are: this is beside them, never in their place.
  */
 
 /** Who raises a notice. */
@@ -127,16 +130,22 @@ export class ChatNotices {
       return { kind: 'unrouted' };
     }
     const sessionId = sender.kind === 'lead' ? sender.sessionId : ALERTS_SENDER;
-    const queued = await this.deps.lock.run(async () => {
-      const state = await readOutbox(this.deps);
-      const now = this.deps.clock.now();
-      const built = buildNotice(input, state.nextId, now, this.deps);
-      if (built.kind === 'refused') {
-        return built;
-      }
-      await writeOutbox(this.deps, { ...state, nextId: state.nextId + 1, pending: [...state.pending, { notice: built.notice, sessionId, connectors }] });
-      return { kind: 'queued' as const, notice: `N${built.notice.id}`, connectors };
-    });
+    let queued: RaiseResult;
+    try {
+      queued = await this.deps.lock.run(async () => {
+        const state = await readOutbox(this.deps);
+        const now = this.deps.clock.now();
+        const built = buildNotice(input, state.nextId, now, this.deps);
+        if (built.kind === 'refused') {
+          return built;
+        }
+        await writeOutbox(this.deps, { ...state, nextId: state.nextId + 1, pending: [...state.pending, { notice: built.notice, sessionId, connectors }] });
+        return { kind: 'queued' as const, notice: `N${built.notice.id}`, connectors };
+      });
+    } catch {
+      // Fail closed, and say so: a redaction or a check that throws sends nothing, and the lead hears of it.
+      queued = { kind: 'refused', reason: `a ${input.kind} notice: its redaction or check failed` };
+    }
     if (queued.kind === 'refused') {
       await this.deps.tellLead(`chat notice not sent: ${queued.reason}`);
       return queued;
@@ -166,6 +175,10 @@ export class ChatNotices {
         } else if (result.kind === 'retry-after' && delivery.tries + 1 < MAX_RETRIES) {
           const seconds = Math.min(Math.max(Math.ceil(result.seconds), 1), MAX_RETRY_SECONDS);
           again.push({ ...delivery, tries: delivery.tries + 1, notBefore: now + seconds * 1000 });
+        } else if (result.kind === 'refused' && result.marks && delivery.plain !== true && delivery.body.marks.length > 0) {
+          again.push({ ...delivery, body: { text: delivery.body.text, marks: [] }, plain: true, notBefore: now });
+        } else if (result.kind === 'unknown') {
+          lines.push(`chat connector ${delivery.connector} got no answer for ${noticeIds(delivery)} (${reasonLine(result.reason, this.deps)}); it may have arrived, so it is not sent again`);
         } else {
           const why = result.kind === 'retry-after' ? `still asked to wait after ${MAX_RETRIES} tries` : `${result.kind}: ${reasonLine(result.reason, this.deps)}`;
           lines.push(`chat connector ${delivery.connector} did not take ${noticeIds(delivery)} (${why}); it is not sent again`);
@@ -176,17 +189,32 @@ export class ChatNotices {
       for (const line of lines) {
         await this.deps.tellLead(line);
       }
-      return { sent: results.filter(({ result }) => result.kind === 'sent').length, waiting: state.pending.length + state.deliveries.length + again.length, reported: lines.length };
+      const report = { sent: results.filter(({ result }) => result.kind === 'sent').length, waiting: state.pending.length + state.deliveries.length + again.length, reported: lines.length };
+      return { report, plainNow: again.some((each) => each.plain === true && each.notBefore <= now) };
+    }).then(async ({ report, plainNow }) => {
+      if (!plainNow) {
+        return report;
+      }
+      // The plain-text resend goes at once; it is marked plain, so this runs at most once more for it.
+      const next = await this.flush();
+      return { sent: report.sent + next.sent, waiting: next.waiting, reported: report.reported + next.reported };
     });
   }
 
-  /** One send; a connector missing from the config or one that throws is a failed send, reported, never retried. */
+  /**
+   * One send. A connector missing from the config, one that throws, or a message the check finds unsafe just before it
+   * goes (a digest's text is read whole here) is a failed send, reported, never retried.
+   */
   private async sendOne(delivery: Delivery): Promise<ChatSend> {
     const port = this.deps.connectors[delivery.connector];
     if (port === undefined) {
       return { kind: 'failed', reason: 'the connector is no longer configured' };
     }
     try {
+      const unsafe = unsafeShape(delivery.body.text, this.deps);
+      if (unsafe !== undefined) {
+        return { kind: 'failed', reason: `held before sending: the message holds ${unsafe}` };
+      }
       return await port.send(delivery.body);
     } catch (error) {
       return { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };

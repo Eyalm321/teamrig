@@ -7,13 +7,20 @@ import { digestBody, singleBody, type BuildDeps, type BuiltNotice } from './noti
  * The outbox's rules (#2473 rule 7), with no I/O: what waits, what goes now and what the caps hold. An urgent notice
  * (a blocker, a page) goes on its own at once; every other folds into its sender's digest, sent at most once each
  * `digestMinutes`. Each message made counts against its sender's hourly cap and the tree's; a notice past either waits
- * in the outbox, counted as held, and goes once the hour has room. Nothing is dropped.
+ * in the outbox, counted as held, and goes once the hour has room. A digest holds at most `MAX_DIGEST_TEXT` characters,
+ * so one counted message stays one app message; the notices past it wait for the sender's next window, counted as
+ * held. Nothing is dropped.
  */
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** How many times a connector's retry-after is waited out for one message before it is reported as failed. */
 export const MAX_RETRIES = 3;
+/**
+ * The longest digest text, in UTF-16 code units: one app message's worth (Telegram's limit is 4,096), so the caps,
+ * which count messages, bound what the phone receives. A digest always folds its first notice, whatever its length.
+ */
+export const MAX_DIGEST_TEXT = 4000;
 
 /** A notice in the outbox, the id of the session that sent it, and the chat connectors its kind goes to. */
 export interface PendingNotice {
@@ -39,6 +46,8 @@ export interface Delivery {
   readonly notices: readonly NoticeRef[];
   readonly tries: number;
   readonly notBefore: number;
+  /** True on the one plain-text resend of a body whose marks the app refused: it is never resent again. */
+  readonly plain?: boolean;
 }
 
 export interface OutboxState {
@@ -77,6 +86,15 @@ function deliveriesOf(items: readonly PendingNotice[], sender: string, now: numb
   });
 }
 
+/** The first of `folded` whose digest at `now` stays within `MAX_DIGEST_TEXT`: at least one, so a sender always moves. */
+function digestFit(folded: readonly PendingNotice[], now: number, deps: Pick<BuildDeps, 'zone' | 'aliases'>): readonly PendingNotice[] {
+  let count = 1;
+  while (count < folded.length && digestBody(folded.slice(0, count + 1).map((item) => item.notice), now, deps).text.length <= MAX_DIGEST_TEXT) {
+    count += 1;
+  }
+  return folded.slice(0, count);
+}
+
 /**
  * The outbox at `now`: each sender's urgent notices made into messages one by one, its others folded into one digest
  * once its digest window has passed, while its own cap and the tree's have room; the rest left pending and counted.
@@ -105,9 +123,13 @@ export function planOutbox(state: OutboxState, now: number, caps: ChatCapsConfig
     const folded = mine.filter((each) => !NOTICE_KIND_SPECS[each.notice.kind].urgent);
     const due = now - (lastDigest[sender] ?? Number.NEGATIVE_INFINITY) >= caps.digestMinutes * MINUTE_MS;
     if (folded.length > 0 && due && room(sender)) {
-      deliveries.push(...deliveriesOf(folded, sender, now, deps));
+      const fits = digestFit(folded, now, deps);
+      deliveries.push(...deliveriesOf(fits, sender, now, deps));
       made.push({ at: now, sender });
       lastDigest[sender] = now;
+      const rest = folded.slice(fits.length);
+      later.push(...rest);
+      heldHere += rest.length;
     } else {
       later.push(...folded);
       heldHere += due ? folded.length : 0;

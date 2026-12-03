@@ -10,6 +10,7 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { NoticeKind } from './kind.ts';
 import type { NoticeInput } from './notice.ts';
+import { MAX_DIGEST_TEXT } from './outbox.ts';
 import { ChatNotices, connectorsFor, senderOfSession, type ChatNoticeDeps, type NoticeSender } from './service.ts';
 import { startChats } from './start.ts';
 import { NOTICE_TABLE_KEEP_DAYS, noticeTablePath, readNoticeRows } from './table.ts';
@@ -131,6 +132,33 @@ describe('caps and digests (#2473 rule 7)', () => {
     await service.flush();
     assert.equal(chat().sent.length, 4);
   });
+
+  it('bounds a digest to one app message, and leaves the rest pending and counted until the next window', async () => {
+    const { service, chat, clock, files } = world({ caps: { perSenderPerHour: 100, treePerHour: 100 } });
+    const long = notice('decision', { question: 'Ship the chat slice today? '.repeat(22).trim() });
+    for (let index = 0; index < 20; index += 1) {
+      await service.raise(LEAD, long);
+    }
+    assert.equal(chat().sent.length, 1, 'the first went alone, the rest wait for the window');
+    let windows = 0;
+    while (chat().sent.length < 50 && windows < 10) {
+      clock.advance(10 * MINUTE);
+      await service.flush();
+      windows += 1;
+      const outbox = JSON.parse((await files.read(`${DIR}/outbox.json`)) ?? '{}') as { held: Record<string, number>; pending: unknown[] };
+      assert.equal(outbox.held['shop/lead'] ?? 0, outbox.pending.length, 'every notice left is held and counted');
+      if (outbox.pending.length === 0) {
+        break;
+      }
+    }
+    const digests = chat().texts().slice(1);
+    assert.ok(digests.length > 1, 'more than one window');
+    for (const text of digests) {
+      assert.ok(text.length <= MAX_DIGEST_TEXT, `a digest of ${text.length} characters`);
+    }
+    const carried = digests.reduce((sum, text) => sum + (text.split('\n').length - 1), 0);
+    assert.equal(carried, 19, 'none dropped');
+  });
 });
 
 describe("a connector's answer (#2473)", () => {
@@ -145,7 +173,7 @@ describe("a connector's answer (#2473)", () => {
     clock.advance(1_000);
     await service.flush();
     assert.equal(chat().sent.length, 1);
-    chat().answersNext({ kind: 'refused', reason: 'chat not found' }, { kind: 'failed', reason: 'timeout' });
+    chat().answersNext({ kind: 'refused', reason: 'chat not found', marks: false }, { kind: 'failed', reason: 'timeout' });
     await service.raise(LEAD, BLOCKER);
     await service.raise(LEAD, BLOCKER);
     clock.advance(60 * MINUTE);
@@ -168,6 +196,65 @@ describe("a connector's answer (#2473)", () => {
     }
     assert.equal(chat().sent.length, 0);
     assert.deepEqual(told, ['chat connector phone did not take N1 (still asked to wait after 3 tries); it is not sent again']);
+  });
+
+  it('reports an unknown send once and never sends it again, as it may have arrived', async () => {
+    const { service, chat, clock, told } = world();
+    chat().answersNext({ kind: 'unknown', reason: 'timed out after the request left' });
+    await service.raise(LEAD, BLOCKER);
+    clock.advance(60 * MINUTE);
+    await service.flush();
+    await service.flush();
+    assert.equal(chat().attempts.length, 1, 'no resend');
+    assert.equal(chat().sent.length, 0);
+    assert.deepEqual(told, ['chat connector phone got no answer for N1 (timed out after the request left); it may have arrived, so it is not sent again']);
+  });
+
+  it('resends a body whose marks the app refused once as plain text, and no more', async () => {
+    const { service, chat, told } = world();
+    chat().answersNext({ kind: 'refused', reason: 'bad entities', marks: true });
+    await service.raise(LEAD, BLOCKER);
+    assert.equal(chat().attempts.length, 2);
+    const [marked, plain] = chat().attempts;
+    assert.ok((marked?.marks.length ?? 0) > 0);
+    assert.deepEqual(plain, { text: marked?.text, marks: [] }, 'the same text, no marks');
+    assert.equal(chat().sent.length, 1);
+    assert.deepEqual(told, []);
+    chat().answersNext({ kind: 'refused', reason: 'bad entities', marks: true }, { kind: 'refused', reason: 'bad entities', marks: true });
+    await service.raise(LEAD, BLOCKER);
+    await service.flush();
+    assert.equal(chat().attempts.length, 4, 'one plain resend, then none');
+    assert.deepEqual(told, ['chat connector phone did not take N2 (refused: bad entities); it is not sent again']);
+    chat().answersNext({ kind: 'refused', reason: 'chat not found', marks: false });
+    await service.raise(LEAD, BLOCKER);
+    assert.equal(chat().attempts.length, 5, 'a refusal of anything but the marks is not resent');
+  });
+
+  it('holds a message the check finds unsafe just before it goes, and reports it', async () => {
+    const { deps, chat, told } = world();
+    // A scanner that passes the notice when it is built and finds a secret when the message is about to go.
+    let reads = 0;
+    const late: SecretScanner = Object.assign(Object.create(new SecretScanner()) as SecretScanner, {
+      find: (text: string) => (text.includes('\n') && (reads += 1) > 1 ? { description: 'late find' } : undefined),
+    });
+    const service = new ChatNotices({ ...deps, scanner: late });
+    await service.raise(LEAD, BLOCKER);
+    assert.equal(chat().attempts.length, 0);
+    assert.equal(told.length, 1);
+    assert.match(told[0] ?? '', /^chat connector phone did not take N1 \(failed: held before sending: the message holds a secret shape \(late find\)\)/);
+  });
+
+  it('fails closed and tells the lead when the redaction throws', async () => {
+    const { deps, chat, told } = world();
+    const broken: SecretScanner = Object.assign(Object.create(new SecretScanner()) as SecretScanner, {
+      redact: () => {
+        throw new Error('scanner down');
+      },
+    });
+    const result = await new ChatNotices({ ...deps, scanner: broken }).raise(LEAD, notice('answer', { text: 'done' }));
+    assert.equal(result.kind, 'refused');
+    assert.equal(chat().attempts.length, 0);
+    assert.deepEqual(told, ['chat notice not sent: a answer notice: its redaction or check failed']);
   });
 });
 
