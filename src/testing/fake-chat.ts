@@ -8,6 +8,8 @@ import type { ChatBody, ChatPage, ChatPort, ChatReply, ChatSend, ChatStart } fro
 export class FakeChat implements ChatPort {
   /** The bodies sent, in order. */
   readonly sent: ChatBody[] = [];
+  /** Every body `send` was called with, whatever it answered: a spec counts these to prove there was no resend. */
+  readonly attempts: ChatBody[] = [];
   /** How many times `start` ran. */
   starts = 0;
   private startAnswer: ChatStart = { kind: 'ready' };
@@ -45,6 +47,7 @@ export class FakeChat implements ChatPort {
   };
 
   readonly send = (body: ChatBody): Promise<ChatSend> => {
+    this.attempts.push(body);
     const answer = this.sendAnswers.shift();
     if (answer !== undefined && answer.kind !== 'sent') {
       return Promise.resolve(answer);

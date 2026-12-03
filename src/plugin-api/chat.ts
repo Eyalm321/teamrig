@@ -37,11 +37,17 @@ export type ChatStart =
   | { readonly kind: 'credential-locked'; readonly reason: string }
   | { readonly kind: 'credential-refused'; readonly reason: string };
 
-/** What one send came to. A `failed` send is not known to have arrived, so core reports it and never resends it. */
+/**
+ * What one send came to. `failed` did not reach the app: the request never left, or the app answered an error.
+ * `unknown` left and got no answer (a timeout after the request was written), so it may have arrived: core reports it
+ * once and never sends it again. `refused` is the app's no; `marks` is true only when the app definitely refused the
+ * body's formatting, and then core sends one plain-text resend and no other.
+ */
 export type ChatSend =
   | { readonly kind: 'sent'; readonly messageIds: readonly string[] }
   | { readonly kind: 'retry-after'; readonly seconds: number }
-  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'refused'; readonly reason: string; readonly marks: boolean }
+  | { readonly kind: 'unknown'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
 /** One message the user sent the app, as the app tells it. Read in slice 3; typed now so the plugin API moves once. */
