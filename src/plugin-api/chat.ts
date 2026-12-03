@@ -86,24 +86,28 @@ export interface ChatDeps {
   readonly scanner: SecretScanner;
 }
 
-/** A credential store that reads only names starting with the connector's own prefix. */
+/** A credential store that reads only the connector's own names. */
 export interface ChatCredentials {
   readonly label: string;
-  /** The prefix every name this handle reads starts with: `teamrig-chat-<connector id>`. */
+  /** The name of the connector's key, and the start of its others before a `.`: `teamrig-chat-<connector id>`. */
   readonly prefix: string;
   saveCommand(name: string): string;
   read(name: string): Promise<CredentialRead>;
 }
 
-/** The prefix of every credential name a chat connector `id` may read. */
+/** The name of the chat connector `id`'s key; its other keys add `.` and a suffix. */
 export function chatCredentialPrefix(id: string): string {
   return `teamrig-chat-${id}`;
 }
 
-/** Whether `name` is one of the chat connector `id`'s own keys: its prefix, or the prefix, a dash and more. */
+/**
+ * Whether `name` is one of the chat connector `id`'s own keys: the prefix, or the prefix, a `.` and more. The
+ * separator is one no connector id can hold (ids are lower-case words joined by `-`), so no two connectors' key names
+ * overlap.
+ */
 export function isChatCredentialName(id: string, name: string): boolean {
   const prefix = chatCredentialPrefix(id);
-  return name === prefix || name.startsWith(`${prefix}-`);
+  return name === prefix || (name.startsWith(`${prefix}.`) && name.length > prefix.length + 1);
 }
 
 /** The lower-case host of `url`, or undefined when it does not parse. */
@@ -128,7 +132,7 @@ export function hostLimitedHttp(http: HttpClient, hosts: readonly string[]): Htt
 /** `store` read only by the chat connector `id`'s own names; any other name reads as failed, never looked up. */
 export function ownKeyCredentials(store: CredentialStore, id: string): ChatCredentials {
   const prefix = chatCredentialPrefix(id);
-  const refused = (name: string): CredentialRead => ({ kind: 'failed', reason: `${name} is not one of the chat connector ${id}'s keys (${prefix}...)` });
+  const refused = (name: string): CredentialRead => ({ kind: 'failed', reason: `${name} is not one of the chat connector ${id}'s keys (${prefix}, or ${prefix}.<name>)` });
   return {
     label: store.label,
     prefix,
