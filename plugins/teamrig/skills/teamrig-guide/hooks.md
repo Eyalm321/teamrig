@@ -1113,7 +1113,7 @@ that names a guarded part is refused, as no spelling check holds it to one file.
 `set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
 `--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
 a substitution, another program or `npx teamrig` keeps the whole line read. The reason: "teamrig install guard: this Write writes
-<kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so only teamrig
+<kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so no session
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
 copied skills, `teamrig setup skills`.
