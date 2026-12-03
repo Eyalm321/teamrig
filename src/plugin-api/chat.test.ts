@@ -109,6 +109,14 @@ describe('the fake chat connector', () => {
     assert.deepEqual(await chat.startsWith({ kind: 'conflict', reason: '409' }).start(), { kind: 'conflict', reason: '409' });
   });
 
+  it('answers an unknown send and a refused one with marks as set, and counts every attempt', async () => {
+    const chat = new FakeChat().answersNext({ kind: 'unknown', reason: 'timed out after the request left' }, { kind: 'refused', reason: 'bad entities', marks: true });
+    assert.deepEqual(await chat.send({ text: 'a', marks: [] }), { kind: 'unknown', reason: 'timed out after the request left' });
+    assert.deepEqual(await chat.send({ text: 'b', marks: [{ kind: 'bold', start: 0, end: 1 }] }), { kind: 'refused', reason: 'bad entities', marks: true });
+    assert.deepEqual(chat.attempts.map((body) => body.text), ['a', 'b']);
+    assert.deepEqual(chat.texts(), [], 'neither is known to have arrived');
+  });
+
   it('builds through chatDeps as the loader would hand them', () => {
     assert.deepEqual(Object.keys(chatDeps(DECLARATION)).sort(), ['credentials', 'env', 'http', 'scanner']);
   });
