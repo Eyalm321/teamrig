@@ -8,6 +8,7 @@ import { hookFilePlacesOf, skillFolderPlacesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamsFolderOf } from '../tree.ts';
 import { teamGuardHook } from './hook-guard-command.ts';
+import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 
 /**
  * The import record of each team in the kit's teams folder (T5950): an undo removes the files it lists at the sha256
@@ -24,13 +25,27 @@ async function importRecordPlacesOf(runtime: CliRuntime): Promise<GuardedPlace[]
   }));
 }
 
+/** Each plugin folder the team's config loads, kept whole: its hooks run in every session. None when it did not load. */
+function pluginDirPlacesOf(guard: GuardLoad | undefined): GuardedPlace[] {
+  const load = guard?.load;
+  return (load?.status === 'loaded' ? load.config.pluginDirs : []).map((folder) => ({
+    folder,
+    entries: [],
+    whole: true,
+    what: 'a plugin folder every session loads (pluginDirs)',
+    writer: 'the owner updates it outside the sessions',
+  }));
+}
+
 /**
  * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
- * versions, `current`, bin and records, and the overlay's packages), of a shipped host's hook files or of a team's
- * import record; none when it lets the call go. It reads no team config, so a broken or missing one is no way around
- * it.
+ * versions, `current`, bin and records, and the overlay's packages), of a shipped host's hook files, of a team's
+ * import record or of anything in a plugin folder the team's config loads; none when it lets the call go. Its kit
+ * places read no team config, so a broken or missing one is no way around them; the plugin folders come from the
+ * config, so `guard` opens it (the standalone hook loads it on each call; `hook guards` hands over the load it
+ * already has).
  */
-export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
+export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   const install: GuardedPlace = {
     folder: kitHome,
@@ -57,13 +72,14 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent)
     home: runtime.userHome,
     platform: runtime.platform,
     variables: runtime.env,
-    places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+    places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...pluginDirPlacesOf(await guard())],
     canonical: (path) => runtime.worktrees.files.canonical(path),
   });
 }
 
 /**
  * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of teamrig's install in the
- * kit home and of the hook files a host starts every guard from (T5278).
+ * kit home, of the hook files a host starts every guard from and of the plugin folders the team's config loads
+ * (`pluginDirs`), which it opens on each call.
  */
-export const installGuard = teamGuardHook(installGuardReplyOf);
+export const installGuard = teamGuardHook((runtime, event) => installGuardReplyOf(runtime, event, () => guardLoadOf(event.cwd, runtime)));

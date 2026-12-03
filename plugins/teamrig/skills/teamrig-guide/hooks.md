@@ -1065,7 +1065,13 @@ writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it 
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
 copied skills, `teamrig setup skills`.
 
-It has no setting and reads no team config, so a missing or broken config keeps it on. Like the pass-record guard it
+The same holds every plugin folder the team's config loads (`pluginDirs`), whole: anything in it may be a hook every
+session runs, so a write at or below the folder is refused, and so is a shell line naming it, one that only reads
+included: read a file there with the Read tool. A sibling whose name only starts the same (`kit-plugin-old`) stays
+open. Its writer in the reason: the owner updates it outside the sessions.
+
+It has no setting. Its kit and hook-file places read no team config, so a missing or broken config keeps them on; the
+plugin folders come from the config, so the guard opens it on each call. Like the pass-record guard it
 reads only the call: a script the session writes and starts still reaches the files, as sessions and the owner share
 one account.
 
