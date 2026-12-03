@@ -3452,15 +3452,20 @@ budget hooks after each turn, and a read measures and writes nothing, so a numbe
   is no part of `revision`. `validUntil` leaves out the numbers that move with the clock itself, which are as of
   `at`: `week`'s `elapsedPct`, `paceLinePct`, `gapPts`, `state` and `forecast`, `today`'s `allowancePct` and
   `pacePct`, and each team's `elapsedPct` (and `finishedThisWeek` with no `week`). Between reads, redraw how far the
-  week is and its pace line from `start`, `reset` and `paceEnd` (a team's from its `week`), and ask again without
-  `--unless` for the rest.
+  week is and its pace line from `start`, `startPct`, `paceEnd`, `targetPct` and the quiet hours (a team's from its
+  `week`), and ask again without `--unless` for the rest.
 - `enabled`: `budget.enabled`. With it off, `week`, `today` and `fiveHour` are `null` and `classes` is empty.
-- `week`: `usedPct`, `start`, `reset` and `paceEnd` (where the pace line reaches the target; the hours after it are
-  the reserve's), `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`, `gapPts` (the use minus the
-  line: positive is ahead), `state` (`ahead`, `behind` or `on pace`), `rateFrom` (`learned` from the meter log, the
-  configured `limit` or an `estimate`), `covered` (the meter's counts reach back to the week's start), `statusAt`
-  (when the status line was read; `null` when the use is metered) and `forecast` (`{ "endPct", "fullAt" }`, where the
-  last day's rise takes it by the reset, `fullAt` `null` when it ends below 100%). Each is `null` while unknown.
+- `week`: `usedPct`, `start`, `startPct` (the use at `start`, where the pace line starts: 0 at the weekly reset, or
+  what a reset inside the week left), `reset`, `paceEnd` (where the pace line reaches the target; the hours after it
+  are the reserve's) and `targetPct` (`budget.targetPct`, the use the line reaches at `paceEnd` and holds to the
+  reset; never `null` with the budget on). The line is not straight: it rises with the active time, the quiet hours
+  (`budget.quietHours`, which `config` serves) counting at their `paceWeight`, so it is flat through them at 0. Draw
+  it from those, not from samples. Then `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`,
+  `gapPts` (the use minus the line: positive is ahead), `state` (`ahead`, `behind` or `on pace`), `rateFrom`
+  (`learned` from the meter log, the configured `limit` or an `estimate`), `covered` (the meter's counts reach back
+  to the week's start), `statusAt` (when the status line was read; `null` when the use is metered) and `forecast`
+  (`{ "endPct", "fullAt" }`, where the last day's rise takes it by the reset, `fullAt` `null` when it ends below
+  100%). Each is `null` while unknown.
 - `today`: `plannedPct` (what the pace line plans for today), `allowancePct` (the team's allowance; below
   `plannedPct` it is a short day), `usedPct` (everyone's use today), `pacePct` (the in-day pace) and `pastLimit`
   (the week is at 100%, which sets the allowance).
