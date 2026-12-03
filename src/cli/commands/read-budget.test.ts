@@ -66,7 +66,7 @@ describe('read budget', () => {
     assert.deepEqual([answer['enabled'], answer['problems'], answer['fiveHour']], [true, [], null]);
     const week = partOf(answer, 'week');
     assert.equal(week['rateFrom'], 'limit');
-    assert.deepEqual(Object.keys(week), ['usedPct', 'start', 'reset', 'paceEnd', 'elapsedPct', 'paceLinePct', 'gapPts', 'state', 'rateFrom', 'covered', 'statusAt', 'forecast']);
+    assert.deepEqual(Object.keys(week), ['usedPct', 'start', 'startPct', 'reset', 'paceEnd', 'targetPct', 'elapsedPct', 'paceLinePct', 'gapPts', 'state', 'rateFrom', 'covered', 'statusAt', 'forecast']);
     assert.ok(answer['today'] !== null);
     // No reset is configured, so the week's start is unknown and no class has a week's spend.
     assert.deepEqual(rowsOf(answer, 'classes').at(-1), { name: null, todayPct: 0, weekPct: null, sharePct: null, held: false });
@@ -104,6 +104,8 @@ describe('read budget', () => {
     const answer = served(await kit.run(READ_BUDGET));
     const week = partOf(answer, 'week');
     assert.deepEqual([week['usedPct'], week['reset'], typeof week['elapsedPct']], [30, new Date(RESET).toISOString(), 'number']);
+    // The line runs from the weekly reset's 0% to the config's target, 99.5% by default.
+    assert.deepEqual([week['startPct'], week['targetPct']], [0, 99.5]);
     const fiveHour = partOf(answer, 'fiveHour');
     assert.deepEqual([fiveHour['usedPct'], fiveHour['resetsAt'], fiveHour['warn']], [85, new Date(now + 2 * MS_PER_HOUR).toISOString(), true]);
     // Nothing is spent yet, so every class with a share is served with it and none is held.

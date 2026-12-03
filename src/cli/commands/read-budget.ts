@@ -93,15 +93,18 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now);
       const forecast = fold === undefined ? undefined : fiveHourForecast(fold);
       const fiveHour: FiveHourInput | undefined = fold === undefined ? undefined : { fold, forecast, warn: fiveHourWarns(fold, forecast, budget) };
-      return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week), classes, held, fiveHour }), problems: own === undefined ? [...problems, ...ownCount.problems] : problems };
+      return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week, budget.targetPct), classes, held, fiveHour }), problems: own === undefined ? [...problems, ...ownCount.problems] : problems };
     },
   };
 }
 
-/** The week as the document takes it: today served past the limit or not, never what the limit's pool holds. */
-function weekInputOf(week: WeekReading): BudgetWeekInput {
+/**
+ * The week as the document takes it, with the target its pace line reaches: today served past the limit or not, never
+ * what the limit's pool holds.
+ */
+function weekInputOf(week: WeekReading, targetPct: number): BudgetWeekInput {
   const { teamDay } = week;
-  return { ...week, teamDay: teamDay === undefined ? undefined : { usedPct: teamDay.usedPct, pacePct: teamDay.pacePct, pastLimit: teamDay.pastLimit !== undefined } };
+  return { ...week, targetPct, teamDay: teamDay === undefined ? undefined : { usedPct: teamDay.usedPct, pacePct: teamDay.pacePct, pastLimit: teamDay.pastLimit !== undefined } };
 }
 
 /**

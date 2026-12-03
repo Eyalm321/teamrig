@@ -21,9 +21,21 @@ export interface ServedBudgetWeek {
   readonly usedPct: number | null;
   /** Where the week's use counts from, ISO in UTC: the weekly reset, or a reset inside the week. */
   readonly start: string | null;
+  /**
+   * The week's use at `start`, in percent, where the pace line starts: 0 at the weekly reset, or what a reset inside
+   * the week left. Null with `start`.
+   */
+  readonly startPct: number | null;
   readonly reset: string | null;
   /** Where the pace line reaches the target; the hours after it are the reserve's. */
   readonly paceEnd: string | null;
+  /**
+   * `budget.targetPct`, the use the pace line reaches at `paceEnd` and holds to the reset. The line is not straight
+   * between: it rises with the active time, the quiet hours (`budget.quietHours`, which `config` serves) counting at
+   * their `paceWeight`, so it is flat through them at 0. With `start`, `startPct`, `paceEnd` and the quiet hours a
+   * reader draws it whole rather than from samples; `paceLinePct` is its point at `at`.
+   */
+  readonly targetPct: number;
   /** How far `at` is from `start` to `reset`, in percent: as of `at`, as the pace's three fields and `forecast` are. */
   readonly elapsedPct: number | null;
   /** Where the pace line stands at `at`, in percent of the week. */
@@ -124,7 +136,9 @@ export interface BudgetBody {
  */
 export interface BudgetWeekInput {
   readonly reset: number | undefined;
-  readonly window: { readonly start: number; readonly reset: number; readonly paceEnd: number } | undefined;
+  readonly window: { readonly start: number; readonly startPct: number; readonly reset: number; readonly paceEnd: number } | undefined;
+  /** `budget.targetPct`: a setting, not a reading, so the command adds it to the week it read. */
+  readonly targetPct: number;
   readonly usedPct: number | undefined;
   readonly statusAt: number | undefined;
   readonly wPerPct: number | undefined;
@@ -212,8 +226,10 @@ function servedBudgetWeek(week: BudgetWeekInput, now: number): ServedBudgetWeek 
   return {
     usedPct: week.usedPct ?? null,
     start: iso(window?.start),
+    startPct: window?.startPct ?? null,
     reset: iso(window?.reset ?? week.reset),
     paceEnd: iso(window?.paceEnd),
+    targetPct: week.targetPct,
     elapsedPct: window === undefined ? null : (elapsedOf(window.start, window.reset, now) ?? null),
     paceLinePct: pace?.linePct ?? null,
     gapPts: pace?.gapPts ?? null,
