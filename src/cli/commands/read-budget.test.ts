@@ -6,7 +6,7 @@ import { formatConfig } from '../../config/load.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { MS_PER_DAY, MS_PER_HOUR } from '../../core/time.ts';
 import { INTERFACE_VERSION } from '../../interface/index.ts';
-import { APP, CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
+import { APP, CliHarness, EVENTS_PATH, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
 import { rowsOf, served } from '../../testing/read-answers.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
@@ -85,6 +85,15 @@ describe('read budget', () => {
     assert.ok(teams.length >= 2, JSON.stringify(teams));
     const web = teams.find((team) => team['team'] === 'web');
     assert.deepEqual([web?.['active'], teams[0]?.['team'] === 'web'], [1, false]);
+  });
+
+  it("lists a damaged own register once in problems: the tree's count reads it, and the classes take its tasks from there", async () => {
+    const kit = new CliHarness(BUDGET_ON);
+    await add(kit, 'Ship the page', 'alpha');
+    await kit.files.append(EVENTS_PATH, '{not json\n');
+    const answer = served(await kit.run(READ_BUDGET));
+    assert.deepEqual(answer['problems'], ['app/state/events.jsonl: 1 unreadable line(s) left out']);
+    assert.deepEqual(teamsOf(answer).map((team) => team['active']), [1]);
   });
 
   it("serves the status line's week and five-hour window, with each class's hold judged in the week", async () => {

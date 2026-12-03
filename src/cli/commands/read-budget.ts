@@ -5,14 +5,16 @@ import { OUTSIDE_ID, outsideUsageDir } from '../../budget/measure.ts';
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { peekTeamWeekOf } from '../../budget/team-week.ts';
 import type { WeekReading } from '../../budget/week.ts';
+import type { TeamPaths } from '../../core/home.ts';
 import { MS_PER_DAY, MS_PER_WEEK } from '../../core/time.ts';
 import { budgetBody, type BudgetTeamInput, type BudgetWeekInput, type FiveHourInput } from '../../interface/index.ts';
+import type { Task } from '../../register/fold.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { isActive } from '../../register/stats.ts';
 import { accountWeekOn } from '../account-teams.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { readStoredUsage, peerUsageOf } from '../stored-week.ts';
-import { teamsFolderOf, type TreeTeam } from '../tree.ts';
+import { teamsFolderOf } from '../tree.ts';
 import { foldersStampsOf, registerStampsOf } from './read-plan.ts';
 import { servedWeekOf, treeTeamsOf } from './read-sessions.ts';
 import { once, stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
@@ -64,7 +66,7 @@ export function budgetSource(scope: ReadScope): DocumentSource {
     async build() {
       const now = runtime.clock.now();
       const loaded = await scope.tree();
-      const counted = await Promise.all(treeTeamsOf(loaded, kit.paths.team).map((team) => teamCountsOf(runtime, team, now)));
+      const counted = await Promise.all(treeTeamsOf(loaded, kit.paths.team).map((team) => teamCountsOf(runtime, team.kit.paths, now)));
       const teams = counted.map((each) => each.team);
       const problems = counted.flatMap((each) => each.problems);
       // The budget's today is the UTC day (readWeek), whatever clock the team is on.
@@ -81,14 +83,17 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       // The team's sessions alone, as `teamrig budget`'s rows and the WIP rule's holds count them.
       usage.delete(OUTSIDE_ID);
       const states = [...usage.values()];
-      const register = await workingSetOf(runtime, kit.paths, layoutPaths(kit.paths.events));
-      const tasks = [...register.tasks.values()];
+      // The own team is one of the tree's teams, so its tasks come from the tree's count and its register's problems
+      // are listed once; only a tree that left the own team out (its config unreadable) has it read here.
+      const own = counted.find((each) => each.team.team === kit.paths.team);
+      const ownCount = own ?? (await teamCountsOf(runtime, kit.paths, now));
+      const tasks = [...ownCount.tasks];
       const classes = classRowsOf({ states, tasks, focus, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });
       const held = week.window === undefined || week.wPerPct === undefined ? new Set<string>() : spentClassesOf({ states, tasks, focus, weekFrom: week.window.start, wPerPct: week.wPerPct, now });
       const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now);
       const forecast = fold === undefined ? undefined : fiveHourForecast(fold);
       const fiveHour: FiveHourInput | undefined = fold === undefined ? undefined : { fold, forecast, warn: fiveHourWarns(fold, forecast, budget) };
-      return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week), classes, held, fiveHour }), problems: [...problems, ...register.problems] };
+      return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week), classes, held, fiveHour }), problems: own === undefined ? [...problems, ...ownCount.problems] : problems };
     },
   };
 }
@@ -103,18 +108,23 @@ function weekInputOf(week: WeekReading): BudgetWeekInput {
  * One tree team's week file as `sessions` serves it, and its register's counts: its tasks not done or dropped, and
  * those done since its week's start (the last reset when the file names no start; the last seven days with no file).
  */
-async function teamCountsOf(runtime: CliRuntime, { kit }: TreeTeam, now: number): Promise<{ readonly team: BudgetTeamInput; readonly problems: readonly string[] }> {
-  const week = servedWeekOf(await runtime.files.read(kit.paths.teamWeek));
+async function teamCountsOf(
+  runtime: CliRuntime,
+  paths: TeamPaths,
+  now: number,
+): Promise<{ readonly team: BudgetTeamInput; readonly tasks: readonly Task[]; readonly problems: readonly string[] }> {
+  const week = servedWeekOf(await runtime.files.read(paths.teamWeek));
   const start = week === null ? now - MS_PER_WEEK : week.start === null ? Date.parse(week.resetsAt) - MS_PER_WEEK : Date.parse(week.start);
-  const register = await workingSetOf(runtime, kit.paths, layoutPaths(kit.paths.events));
+  const register = await workingSetOf(runtime, paths, layoutPaths(paths.events));
   const tasks = [...register.tasks.values()];
   return {
     team: {
-      team: kit.paths.team,
+      team: paths.team,
       week,
       active: tasks.filter((task) => isActive(task.status)).length,
       finishedThisWeek: tasks.filter((task) => task.status === 'done' && Date.parse(task.statusAt) >= start).length,
     },
+    tasks,
     problems: register.problems,
   };
 }
