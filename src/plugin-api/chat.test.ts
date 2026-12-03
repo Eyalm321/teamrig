@@ -68,14 +68,14 @@ describe('defineChatConnector (#2473 review C2)', () => {
   });
 
   it('reads only its own keys from the credential store, never another connector\'s', async () => {
-    const store = new FakeCredentials().saves('teamrig-chat-some-chat', 'own').saves('teamrig-gh-acme', 'other').saves('teamrig-chat-some-chat-2', 'own2');
+    const store = new FakeCredentials().saves('teamrig-chat-some-chat', 'own').saves('teamrig-gh-acme', 'other').saves('teamrig-chat-some-chat.2', 'own2').saves('teamrig-chat-some-chat-2', 'theirs');
     const deps = built({ credentials: store });
     assert.deepEqual(await deps.credentials.read('teamrig-chat-some-chat'), { kind: 'found', secret: 'own' });
-    assert.deepEqual(await deps.credentials.read('teamrig-chat-some-chat-2'), { kind: 'found', secret: 'own2' });
-    for (const name of ['teamrig-gh-acme', 'teamrig-chat-some-chatx', 'teamrig-chat-other']) {
+    assert.deepEqual(await deps.credentials.read('teamrig-chat-some-chat.2'), { kind: 'found', secret: 'own2' });
+    for (const name of ['teamrig-gh-acme', 'teamrig-chat-some-chatx', 'teamrig-chat-other', 'teamrig-chat-some-chat-2']) {
       assert.equal((await deps.credentials.read(name)).kind, 'failed', name);
     }
-    assert.deepEqual(store.reads, ['teamrig-chat-some-chat', 'teamrig-chat-some-chat-2'], 'a refused name is never looked up');
+    assert.deepEqual(store.reads, ['teamrig-chat-some-chat', 'teamrig-chat-some-chat.2'], 'a refused name is never looked up');
     assert.equal(deps.credentials.prefix, chatCredentialPrefix('some-chat'));
   });
 
@@ -83,11 +83,16 @@ describe('defineChatConnector (#2473 review C2)', () => {
     assert.throws(() => defineConnector({ declaration: DECLARATION, parseConfig: () => ({}), create: () => ({}) }), /made by defineChatConnector/);
   });
 
-  it('names its own keys by prefix, or the prefix, a dash and more', () => {
+  it('names its own keys by prefix, or the prefix, a dot and more, which no connector id can hold', () => {
     assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg'), true);
-    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot2'), true);
+    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg.webhook'), true);
     assert.equal(isChatCredentialName('tg', 'teamrig-chat-tgx'), false);
     assert.equal(isChatCredentialName('tg', 'teamrig-chat'), false);
+    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg.'), false);
+    // Ids hold dashes, so the names of connector tg and connector tg-bot are kept apart.
+    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot'), false);
+    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot-token'), false);
+    assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot.token'), false);
   });
 });
 
