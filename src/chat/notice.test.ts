@@ -74,6 +74,35 @@ describe('a notice carries its kind’s structured fields alone (#2473 C3)', () 
     assert.ok(refused.kind === 'refused' && !refused.reason.includes('zebra'));
   });
 
+  it('refuses a secret or private shape in an id field or the first line, which go out unredacted, by the check on the whole message', () => {
+    // Each fixture fits a short id and is assembled at runtime; none is a real credential or address.
+    const token = ['gh', 'p_'].join('') + 'A1b2C3d4E5f6'.repeat(3);
+    const keyId = ['AK', 'IA'].join('') + 'Z7Y6X5W4V3U2T1S0';
+    const lan = ['10', '0', '0', '7'].join('.');
+    const hostPort = `${lan}:5432`;
+    const corp = ['ci', 'build', 'corp'].join('.');
+    const idFields: readonly (readonly [NoticeKind, string])[] = [
+      ['decision', 'due'],
+      ['blocker', 'status'],
+      ['page', 'source'],
+      ['page', 'failure'],
+      ['meeting', 'stage'],
+      ['meeting', 'slot'],
+    ];
+    for (const [kind, field] of idFields) {
+      for (const value of [token, keyId, lan, hostPort, corp, 'buildbox']) {
+        const result = buildNotice({ kind, team: 'shop', session: 'lead', fields: { [field]: value } }, 1, AT, DEPS);
+        assert.equal(result.kind, 'refused', `${kind}.${field} took a ${value.length}-character shape`);
+        assert.match(result.kind === 'refused' ? result.reason : '', /its message holds /);
+        assert.ok(result.kind === 'refused' && !result.reason.includes(value), 'the reason names the shape, never the value');
+      }
+      assert.equal(buildNotice({ kind, team: 'shop', session: 'lead', fields: { [field]: 'soon' } }, 1, AT, DEPS).kind, 'built', `${kind}.${field} clean`);
+    }
+    // The session and a team's alias sit on the first line as typed.
+    assert.equal(buildNotice({ ...DECISION, session: 'buildbox' }, 1, AT, DEPS).kind, 'refused');
+    assert.equal(buildNotice(DECISION, 1, AT, { ...DEPS, aliases: { shop: lan } }).kind, 'refused');
+  });
+
   it('marks a link on its own text, and leaves out a link that fails the check', () => {
     const notice = built({ kind: 'blocker', team: 'shop', session: 'lead', task: 'T5', fields: { title: 'CI red', ref: 'https://github.com/a/b?token=x' } });
     const body = singleBody(notice, DEPS);
