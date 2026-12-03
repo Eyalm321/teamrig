@@ -68,9 +68,9 @@ function fieldProblem(field: NoticeField, value: string | number): string | unde
 }
 
 /**
- * The segments of one field, redacted: an id or a count as it is (its shape holds no free text), free text redacted
- * and checked, a link cleaned and checked. A text that still fails is a refusal, so the notice is not sent; a link
- * that fails is left out, as the notice reads whole without it.
+ * The segments of one field, redacted: an id or a count as it is (its shape holds no free text, and the check on the
+ * whole message reads it), free text redacted and checked, a link cleaned and checked. A text that still fails is a
+ * refusal, so the notice is not sent; a link that fails is left out, as the notice reads whole without it.
  */
 function fieldSegments(field: NoticeField, value: string | number, deps: RedactDeps): readonly Segment[] | string {
   const lead = field.label === undefined ? '' : `${field.label} `;
@@ -121,7 +121,10 @@ export function buildNotice(input: NoticeInput, id: number, at: number, deps: Bu
     }
   }
   const notice: BuiltNotice = { id, kind: input.kind, team: input.team, session: input.session, at, line, ...(input.task === undefined ? {} : { task: input.task }) };
-  return { kind: 'built', notice };
+  // The check again on the whole message as it would go, first line included: an id field, the session or a team's
+  // alias goes out as typed, never redacted, so the finished text is held to the same shapes as free text.
+  const unsafe = unsafeShape(singleBody(notice, deps).text, deps);
+  return unsafe === undefined ? { kind: 'built', notice } : refused(`its message holds ${unsafe}`);
 }
 
 /** `HH:MM ZONE` of `at` on the team's clock. */
