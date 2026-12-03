@@ -121,7 +121,7 @@ const PATTERN_AFTER = new Set([
 const QUOTE_AFTER = new Set([...PATTERN_AFTER, '}', 'list}', '=', '.', '.=', '=>', 'eq', 'ne', 'join', 'die', 'warn', 'STDERR', 'STDOUT', ...PRINTERS]);
 /** The tokens after which `%` starts a hash. */
 const HASH_AFTER = new Set(['keys', 'values', 'each', '=', '(', ',', ...DECLARES]);
-/** The tokens after which `<STDIN>` and `<$fh>` read a line. */
+/** The tokens after which `<STDIN>` reads a line; a handle in a variable (`<$fh>`) is not followed and reads `unknown`. */
 const LINE_AFTER = new Set(['(', '=', ',']);
 /** Variables perl itself acts on: the files it opens, the handlers and methods it calls. */
 const ACTED_ON = /^.(?:ARGV|ARGVOUT|SIG|INC|ISA)$/;
