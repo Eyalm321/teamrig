@@ -249,6 +249,25 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.deepEqual(githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9')), []);
   });
 
+  it('tells the session a wait is assigned to GH-LATE at the target, not the routed owner, and the lead only after its window (#1507)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const since = kit.clock.now();
+    const row = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'lead', title: 'Crash', author: 'stranger', contributor: false, assignedTo: 'bravo', since };
+    await kit.files.write(CLOCKS, JSON.stringify({ v: 3, clocks: [row] }));
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 9, { labels: ['bug'], authorAssociation: 'NONE', author: 'stranger', createdAt: new Date(since).toISOString() })]);
+    const leadRows = async (): Promise<readonly string[]> => (await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } })).stdout.filter((line) => line.includes('GH-LATE'));
+    kit.clock.advance(24 * HOUR);
+    const out = await sync(kit, gh);
+    assert.ok(out.includes('TOLD bravo: gh:acme/web#9 is past its answer target'), out.join('\n'));
+    assert.equal(githubLines(kit, 'bravo').filter((text) => text.startsWith('GH-LATE gh:acme/web#9 (bug)')).length, 1);
+    assert.deepEqual(githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9')), []);
+    assert.deepEqual(await leadRows(), [], "the assigned session's window first");
+    kit.clock.advance(24 * HOUR);
+    const rows = await leadRows();
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#9 \(bug, bravo\) has waited 48 h .+; bravo was told at .+: have bravo answer it on GitHub/);
+  });
+
   it('keeps no clock on a preview, nor for a repository it could not read', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const issue = ghIssue('acme/web', 9, { authorAssociation: 'NONE', createdAt: new Date(kit.clock.now()).toISOString() });

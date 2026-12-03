@@ -4,6 +4,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import {
   answererOf,
   CLOCK_STATE_FORMAT,
+  firstToldOf,
   formatClocks,
   issueThread,
   ownerFirstOf,
@@ -38,8 +39,8 @@ import { postUrgentLine } from '../urgent-line.ts';
 /**
  * The response clock's part of a sync that writes (T3028, sync/clock.ts): from each repository it read, the open
  * threads (issues and pull requests) and who answers each, then the clocks kept in the team's replies file under the sync's lock, and one inbox
- * line to each owner whose thread reached 75% of its answer target, woken for an active contributor's (T5798), and one unwoken GH-LATE line at
- * 100% to an owner told before the lead. The lead's GH-LATE is `check`'s (src/cli/github-late-check.ts), read from the same replies file.
+ * line to each owner whose thread reached 75% of its answer target, woken for an active contributor's (T5798), and one GH-LATE line at 100%
+ * to the session told before the lead (sync/clock.ts firstToldOf): the one the wait is assigned to, else its owner. The lead's GH-LATE is `check`'s (src/cli/github-late-check.ts), read from the same replies file.
  */
 
 /** How the response clock reads a tracker's posts: by its marking, or not at all, with the line a writing sync says. */
@@ -141,7 +142,8 @@ export async function recordClocks(runtime: CliRuntime, kit: Kit, config: KitCon
     const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} GitHub threads wait`;
     lines.push(problem === undefined ? `REMINDED ${owner}${wakes ? ' (wakes)' : ''}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
   }
-  for (const [owner, clocks] of bySession(step.tell, (clock) => clock.owner)) {
+  // A told clock has a session told first (sync/clock.ts stepClocks); the owner stands in only to keep the type whole.
+  for (const [owner, clocks] of bySession(step.tell, (clock) => firstToldOf(clock, ownerFirst) ?? clock.owner)) {
     const { problem, wakes } = await post(owner, clocks, toldsText(clocks, now, zone, config.replies, ownerFirst));
     const what = clocks.length === 1 ? `${clocks[0]?.ref} is past its` : `${clocks.length} GitHub threads are past their`;
     lines.push(problem === undefined ? `TOLD ${owner}${wakes ? ' (wakes)' : ''}: ${what} answer target` : `INBOX ${owner}: not posted: ${problem}`);

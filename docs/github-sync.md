@@ -469,7 +469,9 @@ wait, as does the GH-LATE line at its target, and each line says `(bug, active c
   wait for an answer of ours: gh:acme/web#3 (security, by 11-16 03:00 UTC), ... and 9 more; ...`.
 - At 100%, that session gets one GH-LATE line, without a wake but on a faster clock, once per wait: `github: GH-LATE
   gh:acme/web#9 (bug) has waited 24 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: answer it in words on GitHub by
-  11-17 08:00 UTC, or it goes to the lead`. Several reaching it in one sync make one line, as the reminders do.
+  11-17 08:00 UTC, or it goes to the lead`. Several reaching it in one sync make one line, as the reminders do. A
+  wait assigned to a session (`teamrig replies assign`) tells that session in place of the routed owner, as it
+  answers the wait; one assigned to the lead or off the team goes by the routed owner, as one not assigned does.
 - A second window after that, as long as the target and at most 24 h (by the default targets a security report 8 h in
   all, a bug 48 h, a feature ask 96 h), `teamrig check` shows the lead `GH-LATE gh:acme/web#9 (bug, web) has waited 48
   h ...; web was told at 11-16 08:00 UTC ...`. A thread the lead answers itself, or whose session is not on the team,

@@ -66,5 +66,5 @@ export async function githubLateWarnings(
   const due = turnAt(newest);
   const told = toldHighWater(parseUnownedNotices((await files.read(paths.unownedNotices)) ?? '') ?? new Map(), now);
   const key = told !== undefined && told.due >= due ? told.key : lateKey(due, newest.ref);
-  return [{ key, source: 'the response clock [replies.targetHours]', text: lateGroupText(late, now, zone, targets) }];
+  return [{ key, source: 'the response clock [replies.targetHours]', text: lateGroupText(late, now, zone, targets, ownerFirst) }];
 }

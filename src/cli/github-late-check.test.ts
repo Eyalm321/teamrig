@@ -59,6 +59,17 @@ describe('check GH-LATE (T3028)', () => {
     assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#3 \(feature, bravo\) has waited 96 h for an answer of ours since .+, past its 72 h target; bravo was told at .+: have bravo answer it on GitHub/);
   });
 
+  it('leaves a wait assigned to a session to that session a second window, its routed owner off the team (#1507)', async () => {
+    const kit = new CliHarness(TEAM);
+    const now = kit.clock.now();
+    await kit.files.write(CLOCKS, clocks({ ...bug(now - 47 * MS_PER_HOUR), assignedTo: 'alpha', toldAt: now - 23 * MS_PER_HOUR }));
+    assert.deepEqual(await lateRows(kit), [], "the assigned session's window first");
+    kit.clock.advance(MS_PER_HOUR);
+    const rows = await lateRows(kit);
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#9 \(bug, alpha\) has waited 48 h for an answer of ours since .+, past its 24 h target; alpha was told at .+: have alpha answer it on GitHub/);
+  });
+
   it('times each thread by the team\'s [replies.targetHours], not a fixed 24 h for a bug (T5796)', async () => {
     const kit = new CliHarness({ ...TEAM, replies: { targetHours: { bug: 48 } } });
     const now = kit.clock.now();

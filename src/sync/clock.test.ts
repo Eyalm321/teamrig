@@ -7,6 +7,7 @@ import { fieldPaths } from '../testing/field-paths.ts';
 import {
   answererOf,
   CLOCK_STATE_FORMAT,
+  firstToldOf,
   formatClocks,
   isLate,
   issueThread,
@@ -218,6 +219,30 @@ describe('stepClocks', () => {
     assert.equal(step.clocks.get('acme/app#1')?.assignedTo, 'bravo');
   });
 
+  it("tells the session a wait is assigned to at the target, in place of the routed owner, and the lead only after its window (#1507)", () => {
+    const team = ownerFirstOf(['lead', 'alpha', 'bravo'], 'lead');
+    const before: ReadonlyMap<string, Clock> = new Map([['acme/app#1', { ...stepped(T0, 'ada0', T0 + 18 * HOUR), assignedTo: 'bravo' }]]);
+    assert.deepEqual(stepClocks(before, read, [thread(1, [outside(0)])], T0 + 24 * HOUR - 1, TARGETS, team).tell, [], 'not before the target');
+    const late = stepClocks(before, read, [thread(1, [outside(0)])], T0 + 24 * HOUR, TARGETS, team);
+    assert.deepEqual(late.tell.map((clock) => [firstToldOf(clock, team), clock.toldAt]), [['bravo', T0 + 24 * HOUR]]);
+    const clock = late.clocks.get('acme/app#1');
+    assert.ok(clock !== undefined);
+    assert.equal(leadTurnAt(clock, TARGETS, team), T0 + 48 * HOUR, "the lead's turn a window after the assigned session was told");
+    const routed = stepClocks(late.clocks, read, [{ ...thread(1, [outside(0)]), owner: 'lead' }], T0 + 25 * HOUR, TARGETS, team);
+    assert.deepEqual([routed.tell, routed.clocks.get('acme/app#1')?.toldAt], [[], T0 + 24 * HOUR], 'a new routed owner under the same assignment: nothing told twice');
+  });
+
+  it('leaves the routed owner told first when the wait is assigned to the lead or off the team (#1507)', () => {
+    const team = ownerFirstOf(['lead', 'alpha', 'bravo'], 'lead');
+    assert.equal(firstToldOf({ owner: 'alpha', assignedTo: 'bravo' }, team), 'bravo');
+    assert.equal(firstToldOf({ owner: 'lead', assignedTo: 'bravo' }, team), 'bravo');
+    assert.equal(firstToldOf({ owner: 'alpha', assignedTo: 'lead' }, team), 'alpha');
+    assert.equal(firstToldOf({ owner: 'alpha', assignedTo: 'web' }, team), 'alpha');
+    assert.equal(firstToldOf({ owner: 'alpha', assignedTo: '' }, team), 'alpha');
+    assert.equal(firstToldOf({ owner: 'lead', assignedTo: 'web' }, team), undefined);
+    assert.equal(leadTurnAt({ ...stepped(T0, 'ada0'), owner: 'lead', assignedTo: 'web' }, TARGETS, team), T0 + 24 * HOUR, 'no session told first: the lead at the target');
+  });
+
   it('stops the clock of a thread answered, closed or gone from a repository read, and keeps those of one not read', () => {
     const clock = (ref: string): Clock => ({ ...stepped(T0, 'ada0'), repo: ref.slice(0, ref.indexOf('#')), ref });
     const before = new Map([['acme/app#1', clock('acme/app#1')], ['acme/app#2', clock('acme/app#2')], ['acme/docs#3', clock('acme/docs#3')]]);
@@ -406,26 +431,37 @@ describe('the texts', () => {
       'GH-LATE gh:acme/web#9 (bug) has waited 24 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: answer it in words on GitHub by 11-17 08:00 UTC, or it goes to the lead',
     );
     assert.equal(
-      lateText({ ...clock, toldAt: T0 + 24 * HOUR }, T0 + 48 * HOUR, zone, TARGETS),
+      lateText({ ...clock, toldAt: T0 + 24 * HOUR }, T0 + 48 * HOUR, zone, TARGETS, ALPHA_FIRST),
       'GH-LATE gh:acme/web#9 (bug, alpha) has waited 48 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target; alpha was told at 11-16 08:00 UTC: have alpha answer it on GitHub',
     );
     assert.equal(
-      lateText(clock, T0 + 25 * HOUR, zone, TARGETS),
+      lateText(clock, T0 + 25 * HOUR, zone, TARGETS, NOBODY_FIRST),
       'GH-LATE gh:acme/web#9 (bug, alpha) has waited 25 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: have alpha answer it on GitHub',
     );
   });
 
   it("names the assigned session in the lead's GH-LATE line, not the routed owner (T5797)", () => {
     const assigned: Clock = { ...clock, assignedTo: 'bravo' };
-    assert.match(lateText(assigned, T0 + 25 * HOUR, zone, TARGETS), /\(bug, bravo\).*have bravo answer it/);
-    assert.match(lateGroupText([assigned, { ...assigned, ref: 'gh:acme/web#10' }], T0 + 25 * HOUR, zone, TARGETS), /#9 \(bug, bravo, 25 h\)/);
+    assert.match(lateText(assigned, T0 + 25 * HOUR, zone, TARGETS, NOBODY_FIRST), /\(bug, bravo\).*have bravo answer it/);
+    assert.match(lateGroupText([assigned, { ...assigned, ref: 'gh:acme/web#10' }], T0 + 25 * HOUR, zone, TARGETS, NOBODY_FIRST), /#9 \(bug, bravo, 25 h\)/);
+  });
+
+  it('tells the assigned session in its reminder that GH-LATE comes to it first, and names it to the lead (#1507)', () => {
+    const team = ownerFirstOf(['lead', 'alpha', 'bravo'], 'lead');
+    const assigned: Clock = { ...clock, owner: 'lead', assignedTo: 'bravo' };
+    assert.match(reminderText(assigned, T0 + 18 * HOUR, zone, TARGETS, team), /, or GH-LATE goes to you, and to the lead from 11-17 08:00 UTC$/);
+    assert.match(reminderText({ ...clock, assignedTo: 'lead' }, T0 + 18 * HOUR, zone, TARGETS, team), /, or GH-LATE goes to alpha, and to the lead from 11-17 08:00 UTC$/);
+    assert.match(
+      lateText({ ...assigned, toldAt: T0 + 24 * HOUR }, T0 + 48 * HOUR, zone, TARGETS, team),
+      /\(bug, bravo\) has waited 48 h .+; bravo was told at 11-16 08:00 UTC: have bravo answer it on GitHub$/,
+    );
   });
 
   it('words one thread as its own line, and several as one line with the count and the first few refs (#1475)', () => {
     const at = (n: number, since: number, kind: Clock['kind'] = 'bug', owner = 'alpha'): Clock => ({ ...clock, ref: `gh:acme/web#${n}`, since, kind, owner });
     assert.equal(remindersText([clock], T0 + 18 * HOUR, zone, TARGETS, ALPHA_FIRST), reminderText(clock, T0 + 18 * HOUR, zone, TARGETS, ALPHA_FIRST));
     assert.equal(toldsText([clock], T0 + 24 * HOUR, zone, TARGETS, ALPHA_FIRST), toldText(clock, T0 + 24 * HOUR, zone, TARGETS, ALPHA_FIRST));
-    assert.equal(lateGroupText([clock], T0 + 25 * HOUR, zone, TARGETS), lateText(clock, T0 + 25 * HOUR, zone, TARGETS));
+    assert.equal(lateGroupText([clock], T0 + 25 * HOUR, zone, TARGETS, NOBODY_FIRST), lateText(clock, T0 + 25 * HOUR, zone, TARGETS, NOBODY_FIRST));
     // Due first leads the reminder: the security thread's 4 h target falls before the older bug's 24 h one.
     const due = [at(1, T0), at(2, T0 + HOUR), at(3, T0 + 15 * HOUR, 'security'), at(4, T0 + 2 * HOUR), at(5, T0 + 3 * HOUR, 'feature')];
     assert.equal(
@@ -441,7 +477,7 @@ describe('the texts', () => {
     );
     const late = [at(7, T0 + HOUR, 'bug', 'bravo'), at(6, T0), at(8, T0 + 2 * HOUR)];
     assert.equal(
-      lateGroupText(late, T0 + 30 * HOUR, zone, TARGETS),
+      lateGroupText(late, T0 + 30 * HOUR, zone, TARGETS, NOBODY_FIRST),
       'GH-LATE 3 GitHub threads waited past their answer target for an answer of ours, oldest first: gh:acme/web#6 (bug, alpha, 30 h), gh:acme/web#7 (bug, bravo, 29 h), gh:acme/web#8 (bug, alpha, 28 h): have their owners answer them on GitHub',
     );
   });
