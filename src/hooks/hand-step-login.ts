@@ -76,7 +76,7 @@ const GH_FILE_NAMES: ReadonlySet<string> = new Set(['gh', 'gh.exe', 'gh.cmd', 'g
 /** Windows drops the dots and blanks that end a path's last part, so `gh.exe.` opens `gh.exe`. */
 const TRAILING_DOTS = /[. ]+$/u;
 
-/** A word of a script naming one of gh's file names: `command -v gh`, `"$D/gh.exe"`, not `github` or `ghost`. */
+/** A word of a script naming one of gh's file names: `command -v gh`, `"$D/gh.exe"`, not a longer word such as `ghost`. */
 const NAMES_GH = /(?<![\w-])gh(?:\.(?:exe|cmd|bat|ps1))?(?![\w-])/iu;
 
 /**
