@@ -3761,7 +3761,7 @@ lift of that sub-lead's whole group; `kind` `cut`, `stop` or `lift`; `endsAt` wh
 and `stopPct` a lift's part of its parent's daily budget and the week's use it ends at, `null` for a cut or a stop;
 `why` the reason given, `null` when none was.
 
-`budget` (since interface 1.11) holds the numbers `teamrig budget` shows, each a percent of the account's week and
+`budget` (since interface 1.21) holds the numbers `teamrig budget` shows, each a percent of the account's week and
 each instant a UTC one. It is as of the last stored measure: `teamrig budget` reads the transcripts first, the
 budget hooks after each turn, and a read measures and writes nothing, so a number can trail the command's by a turn.
 
