@@ -68,6 +68,20 @@ describe('runCli set done: a draft case record (#2931)', () => {
     assert.equal(read.state === 'read' ? read.record.header.decidedBy : undefined, 'owner');
   });
 
+  it('has check name a draft left unconfirmed past register.check.caseDraftAfterHours, and no longer once confirmed', async () => {
+    const kit = new CliHarness();
+    await added(kit, '--type', 'bug');
+    await done(kit, ...REVIEW);
+    const flagged = async (): Promise<readonly string[]> => (await kit.run(['check', '--session', 'lead'])).stdout.filter((line) => line.includes('CASE-UNCONFIRMED'));
+    assert.deepEqual(await flagged(), []);
+    kit.clock.advance(25 * 3_600_000);
+    const [line, ...more] = await flagged();
+    assert.deepEqual(more, []);
+    assert.match(line ?? '', /^CASE-UNCONFIRMED 1 \(case record C1 \(bug\) Fix the blank-row skip is a draft 25 h after it was written: alpha confirms it with case confirm C1/);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'A refactor dropped the blank-row guard', '--session', 'alpha'])).code, EXIT.ok);
+    assert.deepEqual(await flagged(), []);
+  });
+
   it('drafts no record for another finished task, nor for a done set again', async () => {
     const kit = new CliHarness();
     await added(kit);
