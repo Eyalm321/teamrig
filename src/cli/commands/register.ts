@@ -32,6 +32,7 @@ import { bugHint } from '../../register/bug-hint.ts';
 import { similarTasks, type NewTaskText } from '../../register/similar-tasks.ts';
 import { clipEnd } from '../../core/clip.ts';
 import { withDescriptions } from '../card-texts.ts';
+import { draftCaseOnDone } from '../case-draft.ts';
 import { reviewGap, reviewGapText } from '../../register/review.ts';
 import { renderPlan } from '../../register/plan.ts';
 import { readGoals, type Goal } from '../../register/goals.ts';
@@ -638,6 +639,9 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   }
   if (input.status === 'done') {
     await markBoundary(runtime, config, paths, by, id);
+  }
+  if (verdict.ok && input.status === 'done' && verdict.value.before?.status !== 'done') {
+    await draftCaseOnDone(runtime, team, verdict.value.task, verdict.value.before);
   }
   if (verdict.ok && (input.status === 'done' || input.status === 'dropped')) {
     await markLastTaskAsk(runtime, config, paths, verdict.value);
