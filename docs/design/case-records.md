@@ -97,8 +97,18 @@ splits the record's sections. A listing names each file it leaves out and why (a
 a newer format, a name that is not `C<n>-<slug>.md`, two files with one id, a header holding another file's id), so a
 broken record shows up rather than going missing; an update refuses each of those files too.
 
+## Drafts and the confirm
+
+When a task is set done, teamrig drafts a record for it if it is a bug (`bug`), a critical bug (`incident`), a task
+done before and opened again (`reopen`) or a task the owner decided or asked for (`decision`), one draft a done in
+that order. No other finished task gets one. The draft takes its situation, what was done, what failed and what
+changed from the task's title, note, evidence and bug review, and its links from the web links those name; its Why
+stays empty. `set` names the draft, and the owning session (the owner of its task) confirms it in one step with
+`teamrig case confirm C<n> --why "<why>"`. `teamrig check` flags `CASE-UNCONFIRMED` on a draft still unconfirmed
+`register.check.caseDraftAfterHours` (24) after it was written. A draft that cannot be written warns and leaves the
+done as it is.
+
 ## What comes next
 
-The next steps of #2931 add the draft teamrig writes when a qualifying task is set done, the one-step confirm, the
-`check` flag for a draft left unconfirmed, and the handover capture. Recall itself, the index and the hook that
-offers a past case, is step 2 of #2539.
+The handover capture is the last part of #2931. The stale rule for a superseded record waits on the design of #731.
+Recall itself, the index and the hook that offers a past case, is step 2 of #2539.
