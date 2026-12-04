@@ -892,10 +892,10 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
   // Looked up once for the restart and the state: each look at a process starts a PowerShell on Windows, and a Stop
   // hook past the host's timeout is killed with every process it started.
   const looked = decided.kind === 'notice' ? await hostSessionLookup(runtime) : undefined;
-  const claude = looked?.kind === 'found' ? looked.pid : undefined;
+  const hostPid = looked?.kind === 'found' ? looked.pid : undefined;
   // A forked worker outside the tab (`forkedOutsideTab`) arms nothing and records no notice: the tab's own Stop hook
   // gives the notice and arms the restart with the tab's process, session and transcript.
-  if (decided.kind === 'notice' && decided.restart && (await forkedOutsideTab(runtime, kit.paths, roster.ids, id, claude))) {
+  if (decided.kind === 'notice' && decided.restart && (await forkedOutsideTab(runtime, kit.paths, roster.ids, id, hostPid))) {
     return { kind: 'none' };
   }
   const decision =
@@ -910,7 +910,7 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
       break;
     case 'notice':
       // With the Claude Code process it is given in: a /clear keeps the process, so the fresh tab binds by it.
-      await store.setState(id, { ...decision.state, claudePid: claude ?? null });
+      await store.setState(id, { ...decision.state, claudePid: hostPid ?? null });
       break;
     case 'none':
     case 'measure':
