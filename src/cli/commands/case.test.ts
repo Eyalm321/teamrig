@@ -1,0 +1,58 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { parseCaseFile, sectionText } from '../../cases/record.ts';
+import { CliHarness, TEAM_HOME } from '../../testing/cli-harness.ts';
+import { EXIT } from '../runtime.ts';
+
+const CASES = join(TEAM_HOME, 'cases');
+const WHY = 'An early return in the parser skipped the release of the lock';
+
+/** A harness where alpha's task T1, the owner's request, was set done and drafted C1. */
+async function drafted(): Promise<CliHarness> {
+  const kit = new CliHarness();
+  await kit.run(['add', '--title', 'Pick the lock library', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--source', 'owner', '--session', 'alpha']);
+  const done = await kit.run(['set', 'T1', '--status', 'done', '--note', 'picked', '--evidence', 'abc1234', '--skill', 'none', '--followups', 'none', '--session', 'alpha']);
+  assert.ok(done.stdout.some((line) => line.startsWith('CASE C1 drafted')), done.stdout.join('\n'));
+  return kit;
+}
+
+async function c1(kit: CliHarness): Promise<{ status: string; why: string | undefined }> {
+  const [name] = await kit.files.list(CASES);
+  const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
+  return read.state === 'read' ? { status: read.record.header.status, why: sectionText(read.record.body, 'Why') } : assert.fail(read.state);
+}
+
+describe('runCli case confirm (#2931)', () => {
+  it("confirms the owning session's draft in one step, adding the why", async () => {
+    const kit = await drafted();
+    const result = await kit.run(['case', 'confirm', 'c1', '--why', WHY, '--session', 'alpha']);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.deepEqual(result.stdout, ['CONFIRMED C1 (decision) Pick the lock library']);
+    assert.deepEqual(await c1(kit), { status: 'confirmed', why: WHY });
+  });
+
+  it('refuses another session, leaving the draft as it was', async () => {
+    const kit = await drafted();
+    const result = await kit.run(['case', 'confirm', 'C1', '--why', WHY, '--session', 'bravo']);
+    assert.equal(result.code, EXIT.refused);
+    assert.deepEqual(result.stdout, ['REFUSED C1 is confirmed by its owning session, alpha, not bravo']);
+    assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
+  });
+
+  it('refuses a record confirmed already, and one that is not there', async () => {
+    const kit = await drafted();
+    await kit.run(['case', 'confirm', 'C1', '--why', WHY, '--session', 'alpha']);
+    const again = await kit.run(['case', 'confirm', 'C1', '--why', 'another why for the same case', '--session', 'alpha']);
+    assert.deepEqual(again.stdout, ['REFUSED C1 is confirmed already']);
+    const missing = await kit.run(['case', 'confirm', 'C9', '--why', WHY, '--session', 'alpha']);
+    assert.deepEqual(missing.stdout, ['REFUSED there is no readable case record C9']);
+    assert.deepEqual(await c1(kit), { status: 'confirmed', why: WHY });
+  });
+
+  it('needs a case id and a why', async () => {
+    const kit = await drafted();
+    assert.equal((await kit.run(['case', 'confirm', 'T1', '--why', WHY, '--session', 'alpha'])).code, EXIT.usage);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', '  ', '--session', 'alpha'])).code, EXIT.usage);
+  });
+});
