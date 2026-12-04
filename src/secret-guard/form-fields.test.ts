@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { isRecord } from '../core/guards.ts';
 import { FormFields, walkSpans } from './form-fields.ts';
 import { ToolOutputRedactor } from './redactor.ts';
 
@@ -10,7 +11,7 @@ const values = (text: string): string[] => fields.hitsIn(text).map(({ value }) =
 /** The stdout a redaction by these fields alone leaves, and the kinds it reports. */
 const redacted = (stdout: string): { stdout: unknown; classes: readonly string[] } => {
   const redaction = new ToolOutputRedactor([fields]).redact({ stdout });
-  return { stdout: redaction.response['stdout'], classes: redaction.classes };
+  return { stdout: isRecord(redaction.response) ? redaction.response['stdout'] : undefined, classes: redaction.classes };
 };
 
 describe('FormFields', () => {
