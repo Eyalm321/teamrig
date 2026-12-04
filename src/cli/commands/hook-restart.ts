@@ -190,9 +190,6 @@ export interface RearmScope {
   readonly refresh: { readonly enabled: boolean; readonly autoRestart: boolean };
   /** The tab's working folder, as Claude Code gave it; undefined when it gave none. */
   readonly cwd: string | undefined;
-  /** Where the team's session records are, and its sessions, to tell a forked worker outside the tab (`forkedOutsideTab`). */
-  readonly paths: Pick<TeamPaths, 'sessions'>;
-  readonly ids: readonly string[];
 }
 
 /**
@@ -203,10 +200,9 @@ async function armFromTab(runtime: CliRuntime, store: RefreshStore, scope: Rearm
   const { team, id, cwd } = scope;
   // Looked up on this rare path only: each look at a process starts a PowerShell on Windows.
   const lookup = await hostSessionLookup(runtime);
-  const forked = await forkedOutsideTab(runtime, scope.paths, scope.ids, id, lookup.kind === 'found' ? lookup.pid : undefined);
   const project = identityOf(runtime).projectDir ?? tab.cwd ?? cwd;
   const at = new Date(runtime.clock.now()).toISOString();
-  if (lookup.kind === 'found' && !forked && project !== undefined) {
+  if (lookup.kind === 'found' && project !== undefined) {
     await store.setRestart(id, { ...tab, phase: 'pending', at, pid: lookup.pid });
     if (await startRunner(runtime, team, id, at, project)) {
       return true;
