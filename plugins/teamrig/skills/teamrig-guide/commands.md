@@ -1163,8 +1163,34 @@ CONFIRMED C4 (bug) Fix the blank-row skip
 ```
 
 Refused, writing nothing: another session (`REFUSED C4 is confirmed by its owning session, api, not web`), a record
-confirmed already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there is no
-readable case record C9`).
+confirmed or dropped already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there
+is no readable case record C9`).
+
+### teamrig case drop
+
+Turns a draft case record down, in one step, by adding why it is no lesson to keep; only the owning session may, as
+for `case confirm`. The record becomes `dropped`: its file stays, so what was proposed and turned down stays readable,
+and recall skips it. Only a draft is dropped: a confirmed record never is, nor a dropped one again.
+
+Flags:
+
+- `--session <id|name>`: the caller: the owning session.
+- `--why "<why not>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
+
+Example:
+
+```sh
+teamrig case drop C5 --why "A one-off typo, nothing to repeat" --session api
+```
+
+Output:
+
+```text
+DROPPED C5 (decision) Keep the old parser
+```
+
+Refused, writing nothing: another session (`REFUSED C5 is dropped by its owning session, api, not web`), a record
+confirmed or dropped already (`REFUSED C5 is dropped already`), and an id with no readable record.
 
 ### teamrig goal add
 
