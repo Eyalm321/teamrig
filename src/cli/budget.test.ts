@@ -147,6 +147,8 @@ describe('teamrig budget', () => {
       '  No task        2.5%  2.5%           -   25.00M  25.00M',
       "  The meter does not reach back to the week's start, so the week's W is short.",
       OUTSIDE_LINE,
+      '  By folder, today, the most W first:',
+      '  app  1.00M W  1 session',
       W_EXPLAINED,
     ]);
     assert.deepEqual(ok(await run(['budget', '--all'])).slice(6, 7), ['  No use today: app-lead.']);
@@ -401,6 +403,8 @@ describe('teamrig budget', () => {
       'app-alpha used 2.0% of the week that day. 20.00M W in 2 calls.',
       'app-bravo used 0.50% of the week that day. 5.00M W in 1 call.',
       'Not on the team: 1 Claude Code session (top by W: release checks 1.00M), 1.00M W in 1 call.',
+      '  By folder, that day, the most W first:',
+      '  app  1.00M W  1 session',
       W_EXPLAINED,
     ]);
     assert.deepEqual(ok(await run(['budget', '--day', '2030-01-08', '--all'])).slice(4, 5), ['No use that day: app-lead.']);
