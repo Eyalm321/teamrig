@@ -341,6 +341,9 @@ describe('teamrig budget', () => {
     assert.equal(every[0], 'Burn, every session, outside the team too: count, then W (UTC days)');
     assert.match(every.find((line) => line.startsWith('all calls')) ?? '', /^all calls +4 26\.00M$/);
     assert.match(every.find((line) => line.startsWith('not sorted')) ?? '', / 0$/);
+    const byFolder = every.findIndex((line) => line.startsWith('Burn outside the team by folder, 2030-01-08 (UTC)'));
+    assert.ok(byFolder > 0, every.join('\n'));
+    assert.match(every[byFolder + 2] ?? '', /^app\s.*\s1\.00M$/);
     usageError(await run(['budget', '--loops', '--burn']), /--loops, --burn and --misses are three tables: give one/);
   });
 
