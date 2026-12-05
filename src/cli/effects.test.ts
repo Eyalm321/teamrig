@@ -173,6 +173,7 @@ const EXPECTED = {
   burst: 'read',
   'burst start': 'write',
   'case confirm': 'write',
+  'case drop': 'write',
   'burst end': 'write',
   statusline: 'internal',
   'statusline install': 'write',
