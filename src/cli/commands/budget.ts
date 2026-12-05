@@ -31,6 +31,7 @@ import {
   loopLines,
   missLines,
   missMatrixLines,
+  outsideBurnLines,
   recountLines,
   sessionLines,
   sumDays,
@@ -349,6 +350,10 @@ export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     const states: UsageState[] = id === undefined ? [...measured.bySession.values(), measured.outside] : [measured.bySession.get(id) ?? EMPTY_USAGE];
     const table = loops ? loopLines : burn ? burnLines : missLines;
     lines = table(id === undefined ? 'every session, outside the team too' : (roster.nameOf(id) ?? id), days, sumDays(states, days), source);
+    if (burn && id === undefined) {
+      // The day measured (today, or the one recounted) is the only one split by folder.
+      lines.push(...outsideBurnLines(formatUtcDay(new Date(now)), measured.outsidePlaces));
+    }
   } else if (id !== undefined) {
     const session = sessions.find((each) => each.id === id);
     const state = measured.bySession.get(id);

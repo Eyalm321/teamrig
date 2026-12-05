@@ -704,6 +704,36 @@ export function burnLines(who: string, days: readonly string[], totals: readonly
   return dayTable(`Burn, ${who}: count, then W (UTC days)`, rows, days, totals, leftOut);
 }
 
+/** The outside use of one place on a day, as `budget --burn` splits it (src/budget/measure.ts `OutsidePlace`). */
+export interface OutsidePlaceBurn {
+  readonly place: string | undefined;
+  readonly usage: DayUsage;
+}
+
+/**
+ * Under `teamrig budget --burn`, the use outside the team on one day by the folder it ran in (#3070): the W of the
+ * turns each trigger started, so notifications and owner turns outside the team show where they ran. The 8 folders
+ * with the most W have rows of their own, the rest one. Only the day measured: the store keeps the outside use as
+ * one sum, so earlier days have no split. None while no session names a folder.
+ */
+export function outsideBurnLines(day: string, places: readonly OutsidePlaceBurn[]): string[] {
+  if (!places.some(({ place }) => place !== undefined)) {
+    return [];
+  }
+  const shown = places.slice(0, OUTSIDE_PLACES_SHOWN);
+  const rest = places.slice(OUTSIDE_PLACES_SHOWN);
+  const rows: { readonly label: string; readonly usage: DayUsage }[] = [
+    ...shown.map(({ place, usage }) => ({ label: place ?? '(no folder named)', usage })),
+    ...(rest.length === 0 ? [] : [{ label: `${rest.length} more folder${rest.length === 1 ? '' : 's'}`, usage: sumUsage(rest.map(({ usage }) => usage)) }]),
+  ];
+  const turnW = TURN_ROWS.flatMap(({ label, w }) => (w === undefined ? [] : [{ head: label.slice(0, label.indexOf(',')), w }]));
+  const table = [
+    ['', ...turnW.map(({ head }) => head), 'all W'],
+    ...rows.map(({ label, usage }) => [label, ...turnW.map(({ w }) => formatW(usage.patterns[w])), formatW(usage.w)]),
+  ];
+  return [`Burn outside the team by folder, ${day} (UTC): W by what started the turn`, ...aligned(table)];
+}
+
 /** The version that began counting rule misses: a day metered before it has none to show. */
 const MISSES_SINCE = '0.87.0';
 const BEFORE_MISSES = `metered before teamrig ${MISSES_SINCE}`;

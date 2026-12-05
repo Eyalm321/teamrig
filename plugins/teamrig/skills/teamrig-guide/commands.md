@@ -9212,8 +9212,11 @@ Flags:
   finished background task or a helper's report), a scheduled wake, a subagent or anything else, with their W;
   cold calls (at least 20,000 tokens and half the context re-written to the cache, after an idle hour or a
   compaction) with that write's W; compactions; and read after read's share of the W (goal: under 12%). A day
-  metered before teamrig 0.34.0 sorted its turns is left out and named. The lead reads `budget --burn --all`
-  weekly to see where the week went.
+  metered before teamrig 0.34.0 sorted its turns is left out and named. With no session named, a second table
+  splits the use outside the team on the day measured (today, or the `--day` recounted) by folder, as `By folder`
+  above does, with the W of each kind of turn, so notifications and owner turns outside the team show where they
+  ran; earlier days have no such split, as the store keeps the outside use as one sum. The lead reads
+  `budget --burn --all` weekly to see where the week went.
 - `--misses`: rule misses, each out of the times the rule applied (`misses/chances`), one row per session over
   the last days; with a session, that session by day. Each is read from a command's own words, never from text
   that only quotes one:

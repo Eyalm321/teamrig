@@ -14,6 +14,7 @@ import {
   loopLines,
   missLines,
   missMatrixLines,
+  outsideBurnLines,
   OVER_BUDGET_ADVICE,
   recountLines,
   sessionLines,
@@ -632,6 +633,26 @@ describe('loop patterns', () => {
       'Loop patterns, lead: count, then W (UTC days)',
       'Left out, nothing metered: 10-13, 10-14 (add --day 2026-10-13 to read one).',
     ]);
+  });
+});
+
+describe('outsideBurnLines (#3070)', () => {
+  it('splits the outside W by folder and by what started the turns, the 8 folders with the most W first, the rest on one row', () => {
+    const shop = usage(900_000, 30, { ownerW: 100_000, notificationW: 800_000 });
+    const docs = usage(300_000, 10, { peerW: 300_000 });
+    const tail = Array.from({ length: 8 }, (_, index) => ({ place: `~-p${index}`, usage: usage(10_000, 1, { otherW: 10_000 }) }));
+    const lines = outsideBurnLines('2026-10-14', [{ place: '~-shop', usage: shop }, { place: '~-docs', usage: docs }, ...tail]);
+    assert.equal(lines[0], 'Burn outside the team by folder, 2026-10-14 (UTC): W by what started the turn');
+    assert.deepEqual(lines[1]?.trim().split(/\s{2,}/), ['owner turns', 'peer messages', 'notifications', 'scheduled wakes', 'subagent runs', 'other turns', 'all W']);
+    assert.deepEqual(lines[2]?.trim().split(/\s+/), ['~-shop', '100k', '0', '800k', '0', '0', '0', '900k']);
+    assert.deepEqual(lines[3]?.trim().split(/\s+/), ['~-docs', '0', '300k', '0', '0', '0', '0', '300k']);
+    assert.equal(lines.length, 2 + 8 + 1);
+    assert.deepEqual(lines.at(-1)?.trim().split(/\s{2,}/), ['2 more folders', '0', '0', '0', '0', '0', '20k', '20k']);
+  });
+
+  it('shows nothing while no session names a folder', () => {
+    assert.deepEqual(outsideBurnLines('2026-10-14', [{ place: undefined, usage: usage(5, 1) }]), []);
+    assert.deepEqual(outsideBurnLines('2026-10-14', []), []);
   });
 });
 
