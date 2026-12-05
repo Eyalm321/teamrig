@@ -164,6 +164,8 @@ describe('runCli: context refresh', () => {
         `teamrig: your context is 300k (refresh at 120k) and you just finished T1. Write your handover to ${HANDOVER('alpha')}, replacing the whole file (your fresh start reads all of it), ` +
         'with only the state the register lacks (a how-to goes in a skill, a code map in a reference file it names), not task statuses, which your fresh start reads live from the register: a `## State` section (where things are; the scratchpad files, plan file ' +
         'and scheduled jobs the next session still needs; questions still open with the user) and a `## Next steps` section (the next step of each task in progress; what to check later, and when). ' +
+        'If the work block decided something or gave up an approach, add a `## Decisions and dead ends` section too, a line each ' +
+        '(`- decision: <what> (T<id>)`, `- dead-end: <what was tried and why it failed> (T<id>)`): your fresh start drafts each as a case record. ' +
         'Then end your turn: the turn end takes the handover as ready. Do not start new work.',
     });
     assert.deepEqual(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }), SILENT, 'asked once, never again in the continued turn');
@@ -674,6 +676,23 @@ describe('runCli: context refresh', () => {
     assert.doesNotMatch(measured, /largeWindow/);
     assert.deepEqual(await stop(145_999), SILENT, 'no ask before its baseline + 24k');
     assert.match(JSON.stringify(stopJson(await stop(146_000))), /"decision":"block","reason":"teamrig: your context is 146k \(refresh at 120k\)/);
+  });
+
+  it('drafts each decision and dead end the handover names at the fresh start, and lists them to settle (#2931)', async () => {
+    const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false } });
+    await handoverWritten(kit);
+    await kit.files.write(
+      HANDOVER('alpha'),
+      '## State\n\nx\n\n## Decisions and dead ends\n\n- decision: Keep the old parser (T1)\n- dead-end: Retrying hid the lock\n- an aside\n\n## Next steps\n\n1. y\n',
+    );
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }));
+    const fresh = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') }));
+    assert.ok(fresh.includes('Your handover named 2 decision(s) and dead end(s); each is a draft case record now.'), fresh);
+    assert.match(fresh, /- C\d+ \(decision\) Keep the old parser/);
+    assert.match(fresh, /- C\d+ \(dead-end\) Retrying hid the lock/);
+    assert.ok(fresh.includes('(1 line(s) under ## Decisions and dead ends were left out: 0 past the first 10, 1 not'), fresh);
+    const names = await kit.files.list(join(TEAM_HOME, 'cases'));
+    assert.equal(names.filter((name) => /-(keep-the-old-parser|retrying-hid-the-lock)\.md$/.test(name)).length, 2, names.join(', '));
   });
 
   it('never asks a fresh start to refresh again before its context grew: 130k against 120k', async () => {

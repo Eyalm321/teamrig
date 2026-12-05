@@ -13,6 +13,8 @@ Contents:
 - [The header](#the-header)
 - [The body](#the-body)
 - [The store](#the-store)
+- [Drafts and the confirm](#drafts-and-the-confirm)
+- [Drafts from the handover](#drafts-from-the-handover)
 - [What comes next](#what-comes-next)
 
 ## Where they live
@@ -90,12 +92,13 @@ it yet is a bare heading.
 
 teamrig reaches the records through one port with four calls: list (with filters by kind, status, area and task),
 read one by id, add a draft, and update one. Adding takes the next id under the team's lock, counting every id a
-file in the folder names, a broken one too, so no id is given twice. An update does two things only: it confirms a
-draft with its why, written into its Why section, or it sets a change record's measured result. A line of a
-section's text that would read as a section heading (`## `) is kept with a backslash before its `#`, so it never
-splits the record's sections. A listing names each file it leaves out and why (a header that does not read,
-a newer format, a name that is not `C<n>-<slug>.md`, two files with one id, a header holding another file's id), so a
-broken record shows up rather than going missing; an update refuses each of those files too.
+file in the folder names, a broken one too, so no id is given twice. An update does three things only: it confirms a
+draft with its why, or drops a draft with why not, either written into its Why section, or it sets a change record's
+measured result. Only a draft is confirmed or dropped, and no call deletes a record. A line of a section's text that
+would read as a section heading (`## `) is kept with a backslash before its `#`, so it never splits the record's
+sections. A listing names each file it leaves out and why (a header that does not read, a newer format, a name that
+is not `C<n>-<slug>.md`, two files with one id, a header holding another file's id), so a broken record shows up
+rather than going missing; an update refuses each of those files too.
 
 ## Drafts and the confirm
 
@@ -110,7 +113,26 @@ done as it is. Only `set` drafts: a task an issue tracker sync closes gets no dr
 the why that would read as a section heading (`## `) is kept with a backslash before its `#`, so it never splits
 the record's sections.
 
+## Drafts from the handover
+
+A handover may name the work block's decisions and dead ends in a `## Decisions and dead ends` section, a line each:
+
+```markdown
+## Decisions and dead ends
+
+- decision: Keep period.json as it is until the fix ships (T12)
+- dead-end: Retrying the write hid the stale lock (T14, T15)
+```
+
+The ask for the handover names the section; it is optional, so a handover without it is still taken as ready. At the
+fresh start, teamrig writes each line as a draft record of that kind, decided by the session, linked to the tasks the
+line ends with, and lists the drafts in the start's note. The fresh session settles each: `teamrig case confirm C<n>
+--why "<why>"` keeps it, `teamrig case drop C<n> --why "<why not>"` turns it down, and the file stays either way. At
+most 10 lines become drafts; a line past them, or one that does not read as a decision or a dead end, is counted in
+the note, never written. A line an earlier start of the same handover wrote (the same session, kind and title) is
+not written again.
+
 ## What comes next
 
-The handover capture is the last part of #2931. The stale rule for a superseded record waits on the design of #731.
+The stale rule for a superseded record waits on the design of #731.
 Recall itself, the index and the hook that offers a past case, is step 2 of #2539.
