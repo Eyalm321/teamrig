@@ -695,6 +695,17 @@ describe('runCli: context refresh', () => {
     assert.equal(names.filter((name) => /-(keep-the-old-parser|retrying-hid-the-lock)\.md$/.test(name)).length, 2, names.join(', '));
   });
 
+  it('says so when it cannot read the handover for its decisions, and the fresh start goes on (#2931)', async () => {
+    const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false } });
+    await handoverWritten(kit);
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }));
+    kit.files.denyRead(HANDOVER('alpha'));
+    const fresh = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') }));
+    assert.ok(fresh.includes('You were refreshed after T1'), fresh);
+    assert.ok(fresh.includes('could not draft the decisions and dead ends your handover names (EACCES'), fresh);
+    assert.deepEqual(await kit.files.list(join(TEAM_HOME, 'cases')), []);
+  });
+
   it('never asks a fresh start to refresh again before its context grew: 130k against 120k', async () => {
     const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false } });
     await handoverWritten(kit);
