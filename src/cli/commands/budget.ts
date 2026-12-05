@@ -356,7 +356,10 @@ export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   } else {
     const today = formatUtcDay(new Date(now));
     const outsideToday = measured.outside.byDay[today];
-    const outside = { w: wSince([measured.outside], week.todayFrom, now), calls: outsideToday?.calls ?? 0, sessions: measured.outsideSessions, top: measured.outsideTop };
+    const outside = { w: wSince([measured.outside], week.todayFrom, now), calls: outsideToday?.calls ?? 0, sessions: measured.outsideSessions,
+      top: measured.outsideTop,
+      places: measured.outsidePlaces.map(({ place, sessions: count, usage }) => ({ place, sessions: count, w: usage.w })),
+    };
     const behind = measured.behind.map((each) => (each === OUTSIDE_ID ? 'outside the team' : (roster.nameOf(each) ?? each)));
     // The team's sessions alone, so the rows add up to the team's row of the table above them.
     const classes = tasks === undefined ? undefined : classRowsOf({ states: [...measured.bySession.values()], tasks, focus: config.focus, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });

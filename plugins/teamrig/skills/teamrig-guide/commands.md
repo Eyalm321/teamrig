@@ -9324,7 +9324,12 @@ of (`the team` or `group <sub-lead>`), and its heading says that quiet hours do 
 to a group's. With no status line snapshot and no `budget.weeklyLimitW`, the week line says its use is
 unknown and the table gives W and calls only. `Not on the team: N Claude Code sessions (top by W: <title> <W>, ...)`
 counts the tabs not tied to a session that made a call that day (with `--day`, the day picked) and names the top
-ones by that day's W.
+ones by that day's W. Under it, `By folder` lists where that use ran, the most W first: the 8 folders with the most
+on lines of their own (W, sessions), the rest on one `N more folders` line. A folder is the project folder the AI
+CLI files a session under, a worktree's folded into its repository's (the worktree folders, `.worktrees/` and the AI
+CLI's own), the
+home folder shown as `~`; an AI CLI that files sessions by date names none, and its sessions share a
+`(no folder named)` line. Only this local report prints folder names.
 With other teams on the same Claude account that have the budget on, a `team <id> (<n>)` row for each follows the
 sessions: the use of its n sessions as its own meter last stored it, against its part of the account's daily budget
 (`-` when it has none). The rows and the outside use then add up to the account's day, and the outside line reads

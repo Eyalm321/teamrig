@@ -23,6 +23,8 @@ import { FORECAST_SPAN_MS, type WeekForecast, type WeekReading } from './week.ts
 export const SESSION_ROWS_SHOWN = 7;
 /** Titles of sessions outside the team named by default. */
 export const OUTSIDE_TITLES_SHOWN = 5;
+/** Places outside the team shown on lines of their own; the rest share one line. */
+export const OUTSIDE_PLACES_SHOWN = 8;
 
 /** What a session past its daily budget does: never skip a test or check (G-B1 wording). */
 export const OVER_BUDGET_ADVICE =
@@ -77,6 +79,15 @@ export interface OutsideToday {
   readonly sessions: number;
   /** The titled ones among them with their W on the day, the most first. */
   readonly top: readonly { readonly title: string; readonly w: number }[];
+  /** Their W on the day by the place each ran, the most first; a place is undefined on a host that names none (#3070). */
+  readonly places: readonly OutsidePlaceUse[];
+}
+
+/** The outside sessions of one place on the day: how many, and their W. */
+export interface OutsidePlaceUse {
+  readonly place: string | undefined;
+  readonly sessions: number;
+  readonly w: number;
 }
 
 /** Another team on the account today, from its sessions' stores as last stored (src/cli/stored-week.ts `peerUsageOf`). */
@@ -347,6 +358,26 @@ function outsideSessionsText(outside: OutsideToday, all: boolean): string {
   return `${outside.sessions} Claude Code session${outside.sessions === 1 ? '' : 's'}${titles}`;
 }
 
+/**
+ * The use outside the team by the folder it ran in (#3070), so the largest line of the report says where it went:
+ * the `OUTSIDE_PLACES_SHOWN` places with the most W on lines of their own, the rest on one. None while no session
+ * names a place (a host that files sessions by date). Only the local report prints it: a place is a folder name.
+ */
+function outsidePlaceLines(places: readonly OutsidePlaceUse[], when: string): string[] {
+  if (!places.some(({ place }) => place !== undefined)) {
+    return [];
+  }
+  const sessionsText = (count: number): string => `${count} session${count === 1 ? '' : 's'}`;
+  const shown = places.slice(0, OUTSIDE_PLACES_SHOWN);
+  const rest = places.slice(OUTSIDE_PLACES_SHOWN);
+  const rows = shown.map(({ place, sessions, w }) => [place ?? '(no folder named)', `${formatW(w)} W`, sessionsText(sessions)]);
+  if (rest.length > 0) {
+    const restSessions = rest.reduce((sum, each) => sum + each.sessions, 0);
+    rows.push([`${rest.length} more folder${rest.length === 1 ? '' : 's'}`, `${formatW(rest.reduce((sum, each) => sum + each.w, 0))} W`, sessionsText(restSessions)]);
+  }
+  return [`  By folder, ${when}, the most W first:`, ...indented(aligned(rows))];
+}
+
 /** The tabs of no team in the table: neither the team's nor, with other teams on the account, theirs. */
 function outsideLine(outside: OutsideToday, peers: readonly PeerToday[], all: boolean): string | undefined {
   if (outside.sessions === 0 && outside.w === 0) {
@@ -428,7 +459,7 @@ export function todayLines(report: TodayReport): string[] {
   }
   const outsideText = outsideLine(outside, report.peers, all);
   if (outsideText !== undefined) {
-    lines.push(outsideText);
+    lines.push(outsideText, ...outsidePlaceLines(outside.places, 'today'));
   }
   if (report.behind.length > 0) {
     lines.push(`Still reading: ${report.behind.join(', ')}; run teamrig budget again for the rest.`);
@@ -471,7 +502,7 @@ export function recountLines(day: string, report: Pick<TodayReport, 'sessions' |
   const { rows, notes } = sessionRows(sessions, all, 'that day', (session) => useLine(session.name, session.w, session.calls, undefined, '', week, 'that day'));
   const lines = [`${day} (UTC), recounted from the transcripts; nothing was written.`, useLine('The team', teamW, teamCalls, undefined, '', week, 'that day'), ...rows, ...notes];
   if (outside.sessions > 0 || outside.w > 0) {
-    lines.push(`Not on the team: ${outsideSessionsText(outside, all)}, ${useText(outside.w, outside.calls)}.`);
+    lines.push(`Not on the team: ${outsideSessionsText(outside, all)}, ${useText(outside.w, outside.calls)}.`, ...outsidePlaceLines(outside.places, 'that day'));
   }
   lines.push(W_EXPLAINED);
   return lines;
