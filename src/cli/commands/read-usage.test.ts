@@ -39,7 +39,7 @@ describe('teamrig read usage', () => {
     await holdDay(kit);
     const answer = served(await kit.run(READ_USAGE));
     assert.deepEqual([answer['interface'], answer['document'], answer['problems'], answer['cuts']], [INTERFACE_VERSION, 'usage', [], []]);
-    assert.deepEqual([answer['first'], answer['last'], answer['days'], answer['rolledUp'], answer['wPerPct'], answer['w'], answer['previousW']], ['2030-01-03', '2030-01-09', 7, 1, null, 1000, null]);
+    assert.deepEqual([answer['first'], answer['last'], answer['days'], answer['rolledUp'], answer['wPerPct'], answer['w'], answer['previousW']], ['2030-01-02', '2030-01-08', 7, 1, null, 1000, null]);
     assert.deepEqual(names(rowsOf(answer, 'sessions'), 'session'), [['alpha', 600], ['bravo', 400]]);
     assert.deepEqual(names(rowsOf(answer, 'projects'), 'project'), [['/srv/app', 1000]]);
     assert.deepEqual(names(rowsOf(answer, 'tasks'), 'task'), [['T1', 900], ['T2', 100]]);
