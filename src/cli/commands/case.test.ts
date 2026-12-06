@@ -2,15 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { parseCaseFile, sectionText } from '../../cases/record.ts';
-import { CliHarness, TEAM_HOME } from '../../testing/cli-harness.ts';
+import type { JsonRecord } from '../../core/guards.ts';
+import { CliHarness, TEAM, TEAM_HOME } from '../../testing/cli-harness.ts';
+import { CASE_WHY_MAX } from './case.ts';
 import { EXIT } from '../runtime.ts';
 
 const CASES = join(TEAM_HOME, 'cases');
 const WHY = 'An early return in the parser skipped the release of the lock';
 
 /** A harness where alpha's task T1, the owner's request, was set done and drafted C1. */
-async function drafted(): Promise<CliHarness> {
-  const kit = new CliHarness();
+async function drafted(config: JsonRecord = TEAM): Promise<CliHarness> {
+  const kit = new CliHarness(config);
   await kit.run(['add', '--title', 'Pick the lock library', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--source', 'owner', '--session', 'alpha']);
   const done = await kit.run(['set', 'T1', '--status', 'done', '--note', 'picked', '--evidence', 'abc1234', '--skill', 'none', '--followups', 'none', '--session', 'alpha']);
   assert.ok(done.stdout.some((line) => line.startsWith('CASE C1 drafted')), done.stdout.join('\n'));
@@ -54,5 +56,15 @@ describe('runCli case confirm (#2931)', () => {
     const kit = await drafted();
     assert.equal((await kit.run(['case', 'confirm', 'T1', '--why', WHY, '--session', 'alpha'])).code, EXIT.usage);
     assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', '  ', '--session', 'alpha'])).code, EXIT.usage);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'w'.repeat(CASE_WHY_MAX + 1), '--session', 'alpha'])).code, EXIT.usage);
+    assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
+  });
+
+  it('refuses a why shaped like a secret, never echoing it, and leaves the draft as it was', async () => {
+    const kit = await drafted({ ...TEAM, register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+    const result = await kit.run(['case', 'confirm', 'C1', '--why', 'the key was zz-secret-12345', '--session', 'alpha']);
+    assert.equal(result.code, EXIT.refused);
+    assert.doesNotMatch([...result.stdout, ...result.stderr].join('\n'), /zz-secret-12345/);
+    assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
   });
 });
