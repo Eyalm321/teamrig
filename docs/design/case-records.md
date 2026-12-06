@@ -106,7 +106,9 @@ changed from the task's title, note, evidence and bug review, and its links from
 stays empty. `set` names the draft, and the owning session (the owner of its task) confirms it in one step with
 `teamrig case confirm C<n> --why "<why>"`. `teamrig check` flags `CASE-UNCONFIRMED` on a draft still unconfirmed
 `register.check.caseDraftAfterHours` (24) after it was written. A draft that cannot be written warns and leaves the
-done as it is.
+done as it is. Only `set` drafts: a task an issue tracker sync closes gets no draft. A line of the task's text or of
+the why that would read as a section heading (`## `) is kept with a backslash before its `#`, so it never splits
+the record's sections.
 
 ## What comes next
 
