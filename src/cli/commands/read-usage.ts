@@ -56,7 +56,7 @@ export function usageSource(scope: ReadScope): DocumentSource {
         sessions,
         projects,
         tasks,
-        validUntil: Date.parse(last) + MS_PER_DAY,
+        validUntil: (Math.floor(now / MS_PER_DAY) + 1) * MS_PER_DAY,
         shapes: new SecretScanner(config.register.secretPatterns),
       });
       return { body, problems: [] };
