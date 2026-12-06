@@ -9171,8 +9171,8 @@ Flags:
   USAGE T12: 610k W (6.1% of a week), 240 min; +40%; by alpha 610k W
   ```
 - `--by session|project|task`: the cut of `--usage`; it needs `--usage`.
-- `--range 7d|30d|90d|180d|1y|all`: the days `--usage` counts, today included (default `7d`), as `stats` takes them;
-  `all` starts at the oldest rollup.
+- `--range 7d|30d|90d|180d|1y|all`: the closed UTC days `--usage` counts, through yesterday (default `7d`): today has
+  no rollup yet, so it would set one day fewer against the days before; `all` starts at the oldest rollup.
 - `--tree`: with `--usage`, the lead only: its team and every team under it, each session named `<team>/<id>` and
   each task `<team>/T<n>`, as two teams' `T1` are two tasks.
 - `--session <id|name>`: the caller, which `--tree` needs to be the lead.

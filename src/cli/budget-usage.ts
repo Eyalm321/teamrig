@@ -74,12 +74,13 @@ export async function budgetUsage(args: ParsedArgs, runtime: CliRuntime): Promis
 }
 
 /**
- * The UTC days of `range` through today, oldest first, as the rollups are kept by UTC day; `all` starts at the oldest
- * day any of the teams has a rollup of. Today has no rollup until it closes, so the range reads a day short until then.
+ * The closed UTC days of `range`, through yesterday, oldest first, as the rollups are kept by UTC day; `all` starts at
+ * the oldest day any of the teams has a rollup of. Today is left out: it has no rollup until it closes, and a range
+ * holding it would set one day fewer against the span before, so every trend would read about a day's share low.
  */
 export async function rangeDaysOf(runtime: CliRuntime, teams: readonly Pick<RolledTeam, 'paths'>[], range: StatsRange, now: number): Promise<string[]> {
-  const today = formatUtcDay(new Date(now));
-  return range === 'all' ? daysFrom((await oldestRollup(runtime, teams)) ?? today, today) : lastDays(today, STATS_RANGE_DAYS[range]);
+  const yesterday = formatUtcDay(new Date(now - MS_PER_DAY));
+  return range === 'all' ? daysFrom((await oldestRollup(runtime, teams)) ?? yesterday, yesterday) : lastDays(yesterday, STATS_RANGE_DAYS[range]);
 }
 
 /** W per percent of the account's week as `budget` reads it, for a range of up to a week; null past that or while none is known. */

@@ -44,17 +44,27 @@ describe('teamrig budget --usage --by session', () => {
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 1000, 2, 600), useRow('alpha', 'coordination-turn', 200, 1, 60), useRow('bravo', 'work', 300, 1, 120)], [row('alpha', 'T1', 600, 500), row('alpha', 'T2', 100, 40), row('alpha', null, 300, 60), row('bravo', 'T3', 300, 120)]);
     await rollupDay(kit, '2030-01-01', [useRow('alpha', 'work', 600, 2, 300)], [row('alpha', 'T1', 600, 300)]);
     assert.deepEqual(await usageNextDay(kit, '--by', 'session'), [
-      'USAGE 2030-01-03..2030-01-09, 1 of 7 days rolled up: 2k W, 13 min, 4 turns; +150% on the 7 days before',
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 2k W, 13 min, 4 turns; +150% on the 7 days before',
       'USAGE alpha: 1k W (80%), 11 min, 3 turns, 400 W a turn; coordination 17%, no task 30%; +100%; top T1 600 W, T2 100 W',
       'USAGE bravo: 300 W (20%), 2 min, 1 turn, 300 W a turn; coordination 0%, no task 0%; new; top T3 300 W',
     ]);
+  });
+
+  it('ends the range at the last closed day, so a steady use reads +0% with every day of both spans rolled up', async () => {
+    const kit = new CliHarness();
+    for (let day = 26; day <= 38; day += 1) {
+      const name = new Date(Date.UTC(2029, 11, day)).toISOString().slice(0, 10);
+      await rollupDay(kit, name, [useRow('alpha', 'work', 100, 1, 60)], []);
+    }
+    await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 100, 1, 60)], []);
+    assert.equal((await usageNextDay(kit, '--by', 'session'))[0], 'USAGE 2030-01-02..2030-01-08, 7 of 7 days rolled up: 700 W, 7 min, 7 turns; +0% on the 7 days before');
   });
 
   it('gives no trend when no day of the span before is rolled up, and narrows to one session', async () => {
     const kit = new CliHarness();
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 500, 1, 60), useRow('bravo', 'coordination-call', 100, 1, 60)], [row('alpha', null, 500, 60)]);
     assert.deepEqual(await usageNextDay(kit, '--by', 'session'), [
-      'USAGE 2030-01-03..2030-01-09, 1 of 7 days rolled up: 600 W, 2 min, 2 turns; no day of the 7 before rolled up',
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 600 W, 2 min, 2 turns; no day of the 7 before rolled up',
       'USAGE alpha: 500 W (83%), 1 min, 1 turn, 500 W a turn; coordination 0%, no task 100%; no task named',
       'USAGE bravo: 100 W (17%), 1 min, 1 turn, 100 W a turn; coordination 100%, no task 0%; no task named',
     ]);
@@ -65,7 +75,7 @@ describe('teamrig budget --usage --by session', () => {
     const kit = new CliHarness(PRICED);
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 15_000, 1, 60), useRow('bravo', 'work', 5000, 1, 60)], []);
     assert.deepEqual(await usageNextDay(kit, '--by', 'session'), [
-      'USAGE 2030-01-03..2030-01-09, 1 of 7 days rolled up: 20k W (2.0% of a week), 2 min, 2 turns; no day of the 7 before rolled up',
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 20k W (2.0% of a week), 2 min, 2 turns; no day of the 7 before rolled up',
       'USAGE alpha: 15k W (1.5% of a week), 1 min, 1 turn, 15k W a turn; coordination 0%, no task 0%; no task named',
       'USAGE bravo: 5k W (0.5% of a week), 1 min, 1 turn, 5k W a turn; coordination 0%, no task 0%; no task named',
     ]);
@@ -82,8 +92,8 @@ describe('teamrig budget --usage --by session', () => {
     ok(result);
     assert.deepEqual(JSON.parse(result.stdout.join('\n')), {
       by: 'session',
-      first: '2030-01-03',
-      last: '2030-01-09',
+      first: '2030-01-02',
+      last: '2030-01-08',
       days: 7,
       rolledUp: 1,
       previousRolledUp: 0,
@@ -100,7 +110,7 @@ describe('teamrig budget --usage --by session', () => {
     const kit = new CliHarness();
     await rollupDay(kit, '2029-12-20', [useRow('alpha', 'work', 300, 1, 60)], []);
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 700, 1, 60)], []);
-    assert.equal((await usageNextDay(kit, '--by', 'session', '--range', 'all'))[0], 'USAGE 2029-12-20..2030-01-09, 2 of 21 days rolled up: 1k W, 2 min, 2 turns; no day of the 21 before rolled up');
+    assert.equal((await usageNextDay(kit, '--by', 'session', '--range', 'all'))[0], 'USAGE 2029-12-20..2030-01-08, 2 of 20 days rolled up: 1k W, 2 min, 2 turns; no day of the 20 before rolled up');
   });
 });
 
@@ -109,7 +119,7 @@ describe('teamrig budget --usage --by project', () => {
     const kit = new CliHarness({ ...TEAM, team: { id: 'app', project: '/u/dev/app' }, launch: { bravo: { project: '/srv/web' } } });
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 600, 2, 300), useRow('lead', 'coordination-turn', 100, 1, 60), useRow('bravo', 'work', 300, 1, 120)], []);
     assert.deepEqual(await usageNextDay(kit, '--by', 'project'), [
-      'USAGE 2030-01-03..2030-01-09, 1 of 7 days rolled up: 1k W, 8 min, 4 turns; no day of the 7 before rolled up',
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 1k W, 8 min, 4 turns; no day of the 7 before rolled up',
       'USAGE ~/dev/app: 700 W (70%), 6 min, 3 turns, 2 sessions; top alpha 600 W, lead 100 W',
       'USAGE /srv/web: 300 W (30%), 2 min, 1 turn, 1 session; top bravo 300 W',
     ]);
@@ -128,7 +138,7 @@ describe('teamrig budget --usage --by task', () => {
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 700, 2, 600), useRow('bravo', 'work', 300, 1, 120)], [row('alpha', 'T1', 600, 300), row('alpha', null, 100, 300), row('bravo', 'T1', 200, 60), row('bravo', 'T2', 100, 60)]);
     await rollupDay(kit, '2030-01-01', [useRow('alpha', 'work', 500, 1, 60)], [row('alpha', 'T1', 400, 30), row('alpha', null, 100, 30)]);
     assert.deepEqual(await usageNextDay(kit, '--by', 'task'), [
-      'USAGE 2030-01-03..2030-01-09, 1 of 7 days rolled up: 1k W, 12 min, 3 turns; +100% on the 7 days before',
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 1k W, 12 min, 3 turns; +100% on the 7 days before',
       'USAGE T1: 800 W (80%), 6 min; +100%; by alpha 600 W, bravo 200 W',
       'USAGE T2: 100 W (10%), 1 min; new; by bravo 100 W',
     ]);

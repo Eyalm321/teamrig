@@ -1228,8 +1228,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       name: T<n> in a command, t<n>- in a branch or path, not one a teamrig text, note, proof or
       follow-up only mentions
   budget [<id|name>] --usage --by session|project|task [--range 7d|30d|90d|180d|1y|all] [--tree] [--json]
-      where the range's W went (default 7d), from the daily rollups, against the same number of days
-      before (USAGE lines): per session (W, time, turns, W a turn, coordination and no-task shares, trend,
+      where the range's W went (default 7d, through yesterday), from the daily rollups, against as many
+      days before (USAGE lines): per session (W, time, turns, W a turn, coordination and no-task shares, trend,
       top tasks), per project folder (its sessions' sum and top sessions) or per task (its W, trend and the
       sessions that spent it); up to 7d each row in % of one account's week, longer its share of the
       range; <id|name>: that session's rows; --tree (the lead only): every team under it; --json: as one
