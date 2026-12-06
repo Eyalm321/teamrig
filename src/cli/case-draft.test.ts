@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { parseCaseFile } from '../cases/record.ts';
-import { CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
+import { STAMP_UNKNOWN } from '../core/stamp.ts';
+import { CLAUDE_SESSION, CliHarness, KIT, TEAM_HOME } from '../testing/cli-harness.ts';
 import { EXIT } from './runtime.ts';
 
 const CASES = join(TEAM_HOME, 'cases');
@@ -80,6 +81,35 @@ describe('runCli set done: a draft case record (#2931)', () => {
     assert.match(line ?? '', /^CASE-UNCONFIRMED 1 \(case record C1 \(bug\) Fix the blank-row skip is a draft 25 h after it was written: alpha confirms it with case confirm C1/);
     assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'A refactor dropped the blank-row guard', '--session', 'alpha'])).code, EXIT.ok);
     assert.deepEqual(await flagged(), []);
+  });
+
+  it("names the session's model and AI CLI in the record's context, from its status snapshot, and unknown without one", async () => {
+    const context = async (snapshot: string | null): Promise<unknown> => {
+      const kit = new CliHarness();
+      if (snapshot !== null) {
+        await kit.files.write(join(KIT, 'usage', 'live', `${CLAUDE_SESSION}.json`), snapshot);
+      }
+      await added(kit, '--type', 'bug');
+      const result = await kit.run(['set', 'T1', '--status', 'done', ...CLOSE, ...REVIEW], { env: { CLAUDE_CODE_SESSION_ID: CLAUDE_SESSION } });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      const [name] = await kit.files.list(CASES);
+      const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
+      return read.state === 'read' ? read.record.header.context : assert.fail(read.state);
+    };
+    const snapshot = JSON.stringify({ ts: '2030-01-01T00:00:00.000Z', session_id: CLAUDE_SESSION, model: 'Opus 5.5', effort: 'high', host_version: '3.1.0' });
+    assert.deepEqual(await context(snapshot), { model: 'Opus 5.5', cli: 'Claude Code 3.1.0', teamSize: 3 });
+    assert.deepEqual(await context(null), { model: STAMP_UNKNOWN, cli: `Claude Code ${STAMP_UNKNOWN}`, teamSize: 3 });
+  });
+
+  it('warns and keeps the done when the record cannot be written', async () => {
+    const kit = new CliHarness();
+    await added(kit, '--type', 'bug');
+    await kit.files.write(CASES, 'a file where the folder goes\n');
+    const result = await kit.run(['set', 'T1', '--status', 'done', ...CLOSE, ...REVIEW]);
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.equal(result.stdout.some((line) => line.startsWith('CASE ')), false);
+    assert.ok(result.stderr.some((line) => line.startsWith('WARN T1 is done, but its case record was not drafted: ')), result.stderr.join('\n'));
+    assert.equal((await kit.run(['set', 'T1', '--status', 'done', ...CLOSE, ...REVIEW])).code, EXIT.ok);
   });
 
   it('drafts no record for another finished task, nor for a done set again', async () => {
