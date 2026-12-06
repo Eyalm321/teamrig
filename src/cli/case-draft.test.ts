@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { parseCaseFile } from '../cases/record.ts';
+import { doneCaseKind } from '../cases/draft.ts';
+import { parseCaseFile, sectionText } from '../cases/record.ts';
+import type { RegisterSnapshot } from '../register/snapshot.ts';
+import { statusesOf } from './case-draft.ts';
 import { STAMP_UNKNOWN } from '../core/stamp.ts';
 import { CLAUDE_SESSION, CliHarness, KIT, TEAM_HOME } from '../testing/cli-harness.ts';
 import { EXIT } from './runtime.ts';
@@ -75,7 +78,11 @@ describe('runCli set done: a draft case record (#2931)', () => {
     await done(kit, ...REVIEW);
     const flagged = async (): Promise<readonly string[]> => (await kit.run(['check', '--session', 'lead'])).stdout.filter((line) => line.includes('CASE-UNCONFIRMED'));
     assert.deepEqual(await flagged(), []);
-    kit.clock.advance(25 * 3_600_000);
+    kit.clock.advance(24 * 3_600_000 - 60_000);
+    assert.deepEqual(await flagged(), [], 'a minute short of register.check.caseDraftAfterHours');
+    kit.clock.advance(60_000);
+    assert.equal((await flagged()).length, 1, 'flagged at register.check.caseDraftAfterHours exactly');
+    kit.clock.advance(3_600_000);
     const [line, ...more] = await flagged();
     assert.deepEqual(more, []);
     assert.match(line ?? '', /^CASE-UNCONFIRMED 1 \(case record C1 \(bug\) Fix the blank-row skip is a draft 25 h after it was written: alpha confirms it with case confirm C1/);
@@ -110,6 +117,45 @@ describe('runCli set done: a draft case record (#2931)', () => {
     assert.equal(result.stdout.some((line) => line.startsWith('CASE ')), false);
     assert.ok(result.stderr.some((line) => line.startsWith('WARN T1 is done, but its case record was not drafted: ')), result.stderr.join('\n'));
     assert.equal((await kit.run(['set', 'T1', '--status', 'done', ...CLOSE, ...REVIEW])).code, EXIT.ok);
+  });
+
+  it("keeps a '## ' line of the note inside its section, so the confirm keeps the evidence", async () => {
+    const kit = new CliHarness();
+    await added(kit, '--type', 'bug');
+    const close = CLOSE.map((word) => (word === 'fixed' ? 'fixed\n## Why\nplanted' : word));
+    await kit.run(['set', 'T1', '--status', 'done', ...close, ...REVIEW]);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'A refactor dropped the guard', '--session', 'alpha'])).code, EXIT.ok);
+    const [name] = await kit.files.list(CASES);
+    const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
+    const body = read.state === 'read' ? read.record.body : assert.fail(read.state);
+    assert.equal(sectionText(body, 'What was done'), 'fixed\n\\## Why\nplanted\n\nEvidence: https://example.com/pull/7');
+    assert.equal(sectionText(body, 'Why'), 'A refactor dropped the guard');
+    assert.equal(body.split('\n').filter((line) => line.trim() === '## Why').length, 1);
+  });
+
+  it('drafts once for a bug set done twice', async () => {
+    const kit = new CliHarness();
+    await added(kit, '--type', 'bug');
+    await done(kit, ...REVIEW);
+    await done(kit, ...REVIEW);
+    assert.deepEqual((await records(kit)).map((record) => record.name), ['C1-fix-the-blank-row-skip.md']);
+  });
+
+  it("drafts no decision record for a leader's answer to its own decision wait", async () => {
+    const kit = new CliHarness();
+    await added(kit);
+    assert.equal((await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'decision:lead', '--note', 'which flow', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['update', 'T1', '--decided', '--note', 'the short flow', '--session', 'lead'])).code, EXIT.ok);
+    await done(kit);
+    assert.deepEqual(await records(kit), []);
+  });
+
+  it("reads a task's statuses from its status at the log window's start, so a reopen across the window still counts", () => {
+    const event = (status: string) => ({ type: 'status', id: 'T1', status });
+    const snapshot = { window: { from: '2030-01-01T00:00:00.000Z', tasks: new Map([['T1', { status: 'done' }]]) }, read: { events: [event('in-progress'), event('done')] } } as unknown as RegisterSnapshot;
+    assert.deepEqual(statusesOf(snapshot, 'T1'), ['done', 'in-progress', 'done']);
+    assert.equal(doneCaseKind({ bug: false, critical: false, statuses: statusesOf(snapshot, 'T1'), ownerDecided: false }), 'reopen');
+    assert.deepEqual(statusesOf({ ...snapshot, window: null }, 'T1'), ['in-progress', 'done']);
   });
 
   it('drafts no record for another finished task, nor for a done set again', async () => {

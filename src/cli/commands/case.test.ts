@@ -60,6 +60,16 @@ describe('runCli case confirm (#2931)', () => {
     assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
   });
 
+  it("keeps a '## ' line of the why inside the Why section, so it shadows no other section", async () => {
+    const kit = await drafted();
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'w\n## What changed\nfake', '--session', 'alpha'])).code, EXIT.ok);
+    const [name] = await kit.files.list(CASES);
+    const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
+    const body = read.state === 'read' ? read.record.body : assert.fail(read.state);
+    assert.equal(sectionText(body, 'Why'), 'w\n\\## What changed\nfake');
+    assert.equal(sectionText(body, 'What changed'), '');
+  });
+
   it('refuses a why shaped like a secret, never echoing it, and leaves the draft as it was', async () => {
     const kit = await drafted({ ...TEAM, register: { secretPatterns: ['zz-secret-[0-9]+'] } });
     const result = await kit.run(['case', 'confirm', 'C1', '--why', 'the key was zz-secret-12345', '--session', 'alpha']);
