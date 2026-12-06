@@ -3501,13 +3501,14 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, and `decisions`, which 1.20 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`, which 1.20 added, and `usage`, which 1.22 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
 teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
 trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions and the leaders' calls, as
-`teamrig overview` lists them. `inbox` is the asking
+`teamrig overview` lists them. `usage` is where the W of `--range` went, cut by session, project folder and task, as
+`teamrig budget --usage` shows each cut. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
@@ -3759,6 +3760,18 @@ lift logs, oldest first, each `{ "session", "group", "kind", "at", "by", "endsAt
 lift of that sub-lead's whole group; `kind` `cut`, `stop` or `lift`; `endsAt` when it ends at the latest; `partPct`
 and `stopPct` a lift's part of its parent's daily budget and the week's use it ends at, `null` for a cut or a stop;
 `why` the reason given, `null` when none was.
+
+`usage` (since interface 1.22) holds the range's `first` and `last` UTC day, its `days` and how many are rolled up
+(`rolledUp`, and `previousRolledUp` of the same number of days before), `wPerPct` (W per percent of one account's
+week, on a range of up to 7 days; `null` past that or while no rate is known), the range's `w`, `seconds`, `turns`
+and `previousW` (`null` when no day before is rolled up), then three cuts, each most W first: `sessions`, each
+`{ "team", "session", "w", "seconds", "turns", "taskW", "noTaskW", "previousW", "tasks" }` with its top three
+`tasks` (`{ "task", "w", "seconds" }`); `projects`, each `{ "project", "w", "seconds", "turns", "previousW",
+"sessions", "top" }`, `project` the launch folder with the home as `~` (`no project` when none is set) and `top` its
+three sessions by W; and `tasks`, each `{ "team", "task", "w", "seconds", "previousW", "top" }`, `top` the sessions
+that spent it. Each `top` entry is `{ "team", "session", "w" }`. `--owner` keeps one session's rows, `--range` sets
+the days (default `7d`). `validUntil` is the UTC day's end, when the range moves; `cuts` names a project folder left
+out for a secret's shape. W is raw, as the rollup holds it.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
