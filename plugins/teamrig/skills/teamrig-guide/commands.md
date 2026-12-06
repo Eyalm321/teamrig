@@ -9242,7 +9242,8 @@ Flags:
     up) and top three tasks by W.
   - `project`: the sessions of each project folder summed: a session's own `launch` project, else its team's
     (`no project` when neither is set), the home folder as `~`; its session count and top three sessions. A
-    session counts in the folder it is in now, the days before too.
+    session counts in the folder it is in now, the days before too. A session with no W in the range is in no
+    folder's change, though the total's change counts it, so the folders' changes need not add up to the total's.
   - `task`: each task's W (the task work of the turns that named it, split as `--task` splits it), minutes, change
     and the up to three sessions that spent it; work that named no task stays in the total only.
 
