@@ -91,9 +91,11 @@ it yet is a bare heading.
 teamrig reaches the records through one port with four calls: list (with filters by kind, status, area and task),
 read one by id, add a draft, and update one. Adding takes the next id under the team's lock, counting every id a
 file in the folder names, a broken one too, so no id is given twice. An update does two things only: it confirms a
-draft with its why, written into its Why section, or it sets a change record's measured result. A listing names each
-file it leaves out and why (a header that does not read, a newer format, a name that is not `C<n>-<slug>.md`, two
-files with one id), so a broken record shows up rather than going missing.
+draft with its why, written into its Why section, or it sets a change record's measured result. A line of a
+section's text that would read as a section heading (`## `) is kept with a backslash before its `#`, so it never
+splits the record's sections. A listing names each file it leaves out and why (a header that does not read,
+a newer format, a name that is not `C<n>-<slug>.md`, two files with one id, a header holding another file's id), so a
+broken record shows up rather than going missing; an update refuses each of those files too.
 
 ## What comes next
 

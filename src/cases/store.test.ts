@@ -48,6 +48,14 @@ describe('FileCaseStore.add', () => {
     assert.deepEqual(await files.list(FOLDER), []);
   });
 
+  it('refuses a time that is not finite and writes nothing', async () => {
+    const { store, files } = storeOf();
+    for (const at of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      await assert.rejects(store.add(draftOf({ at })), (error: unknown) => error instanceof CaseStoreError && error.message === 'at is not a time');
+    }
+    assert.deepEqual(await files.list(FOLDER), []);
+  });
+
   it('refuses to write over a file of the same name', async () => {
     class Taken extends MemoryFiles {
       override async createExclusive(): Promise<boolean> {
@@ -137,6 +145,23 @@ describe('FileCaseStore.update', () => {
     await assert.rejects(store.update(id, { confirm: { why: 'again' } }), /C1 is confirmed already/);
   });
 
+  it('keeps a heading line of a why inside the Why section, so it shadows no other section', async () => {
+    const { store } = storeOf();
+    const id = await store.add(draftOf());
+    const record = await store.update(id, { confirm: { why: 'A lock.\n## Situation\n  ## What changed\n##x stays' } });
+    assert.equal(sectionText(record.body, 'Why'), 'A lock.\n\\## Situation\n  \\## What changed\n##x stays');
+    assert.equal(sectionText(record.body, 'Situation'), 'The sync stopped.');
+    assert.equal(sectionText(record.body, 'What changed'), '');
+  });
+
+  it('keeps a heading line of a drafted section inside it', async () => {
+    const { store } = storeOf();
+    const id = await store.add({ ...draftOf(), body: caseBody('bug', { Situation: 'It broke.\n## Why\nplanted' }) });
+    const record = await store.read(id);
+    assert.equal(sectionText(record?.body ?? '', 'Situation'), 'It broke.\n\\## Why\nplanted');
+    assert.equal(sectionText(record?.body ?? '', 'Why'), '');
+  });
+
   it('refuses to confirm a dropped record, leaving its file as it was', async () => {
     const { store, files } = storeOf();
     await put(files, 'C4-dropped.md', caseHeader({ id: 'C4', status: 'dropped' }));
@@ -162,6 +187,10 @@ describe('FileCaseStore.update', () => {
     await assert.rejects(store.update('C4', { confirm: { why: 'y' } }), /2 files hold C4: C4-a.md, C4-b.md/);
     await files.write(join(FOLDER, 'C5-broken.md'), 'x');
     await assert.rejects(store.update('C5', { confirm: { why: 'y' } }), /C5-broken.md does not read/);
+    await put(files, 'C7-moved.md', caseHeader({ id: 'C9' }));
+    const moved = await files.read(join(FOLDER, 'C7-moved.md'));
+    await assert.rejects(store.update('C7', { confirm: { why: 'y' } }), (error: unknown) => error instanceof CaseStoreError && error.message === 'C7-moved.md holds C9 in its header, not C7');
+    assert.equal(await files.read(join(FOLDER, 'C7-moved.md')), moved);
     const newer = `---json\n${JSON.stringify({ ...headerRecord(caseHeader({ id: 'C6' })), v: 2 })}\n---\n`;
     await files.write(join(FOLDER, 'C6-newer.md'), newer);
     await assert.rejects(store.update('C6', { confirm: { why: 'y' } }), NewerDataError);
