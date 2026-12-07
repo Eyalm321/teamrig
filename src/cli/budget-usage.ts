@@ -1,6 +1,7 @@
 import { formatW } from '../budget/format.ts';
-import { rollupDayOf, type TeamDayRollup } from '../budget/rollup-file.ts';
-import { groupUse, taskUse, useTable, type GroupUse, type SessionPart, type SessionUse, type TaskSpan, type UseFilter, type UseTable } from '../budget/use-table.ts';
+import { modelWeightOf } from '../budget/weights.ts';
+import { rollupDayOf, type TeamDayRollup, type UseRow } from '../budget/rollup-file.ts';
+import { groupUse, taskUse, useTable, weighedDays, type GroupUse, type SessionPart, type SessionUse, type TaskSpan, type UseFilter, type UseTable } from '../budget/use-table.ts';
 import { ownLaunchOf } from '../config/launch.ts';
 import { formatAddress } from '../core/address.ts';
 import { homeRelative } from '../core/paths.ts';
@@ -180,8 +181,11 @@ export async function usageCutsOf(runtime: CliRuntime, teams: readonly Pick<Roll
   const now: TeamDayRollup[] = [];
   const previous: TeamDayRollup[] = [];
   for (const team of teams) {
-    now.push(...(await rolledDays(runtime, team, inRange, 'USAGE lines')));
-    previous.push(...(await rolledDays(runtime, team, before, 'USAGE lines')));
+    // The rollup holds raw W and the week's rate is learned from weighted W: weigh first, so a row prices right.
+    const { modelWeights, subagentWeight } = team.config.budget;
+    const weightOf = (row: UseRow): number => modelWeightOf(row.model ?? undefined, modelWeights) * (row.useClass === 'helper' ? subagentWeight : 1);
+    now.push(...weighedDays(await rolledDays(runtime, team, inRange, 'USAGE lines'), weightOf));
+    previous.push(...weighedDays(await rolledDays(runtime, team, before, 'USAGE lines'), weightOf));
   }
   const { sessions, ...table } = useTable(now, previous, filter);
   const count = (read: readonly TeamDayRollup[]): number => new Set(read.map((day) => day.day)).size;

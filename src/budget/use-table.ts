@@ -1,11 +1,39 @@
-import { TASK_WORK_CLASSES, type TeamDayRollup } from './rollup-file.ts';
+import { TASK_WORK_CLASSES, type TeamDayRollup, type UseRow } from './rollup-file.ts';
 
 /**
  * The usage table of `teamrig budget --usage --by session`: each session's W over a span of the daily rollups, with
  * how much of it did task work, how much of that task work named no task, its top tasks, and its W over the span
- * before, so a reader ranks the sessions and sees which are rising. Pure: the caller reads the rollup files. W is raw,
- * as the rollup holds it. `--by project` and `--by task` regroup the same rollups (`groupUse`, `taskUse`).
+ * before, so a reader ranks the sessions and sees which are rising. Pure: the caller reads the rollup files and
+ * weighs them (`weighedDays`), since the rollup holds raw W. `--by project` and `--by task` regroup the same
+ * rollups (`groupUse`, `taskUse`).
  */
+
+/** What one raw W of a use row costs against the week, as `budget` counts it: its model's weight, a helper's times the subagent weight. */
+export type RowWeight = (row: UseRow) => number;
+
+/**
+ * `days` with their W weighed as `budget` counts it: each use row's W times `weightOf`, and each task row's, which
+ * names no model or class, scaled by its session-day's weighted to raw ratio over the task-work classes, an estimate.
+ */
+export function weighedDays(days: readonly TeamDayRollup[], weightOf: RowWeight): TeamDayRollup[] {
+  return days.map((day) => {
+    const raw = new Map<string, number>();
+    const weighed = new Map<string, number>();
+    const rows = day.rows.map((row) => {
+      const w = Math.round(row.w * weightOf(row));
+      if (TASK_WORK_CLASSES.has(row.useClass)) {
+        raw.set(row.session, (raw.get(row.session) ?? 0) + row.w);
+        weighed.set(row.session, (weighed.get(row.session) ?? 0) + w);
+      }
+      return { ...row, w };
+    });
+    const ratioOf = (session: string): number => {
+      const before = raw.get(session) ?? 0;
+      return before === 0 ? 1 : (weighed.get(session) ?? 0) / before;
+    };
+    return { ...day, rows, tasks: day.tasks.map((task) => ({ ...task, w: Math.round(task.w * ratioOf(task.session)) })) };
+  });
+}
 
 /** The most tasks a session's row names. */
 export const TOP_TASKS = 3;
