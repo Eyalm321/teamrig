@@ -3,6 +3,7 @@ import { rollupDayOf, type TeamDayRollup } from '../budget/rollup-file.ts';
 import { groupUse, taskUse, useTable, type GroupUse, type SessionPart, type SessionUse, type TaskSpan, type UseFilter, type UseTable } from '../budget/use-table.ts';
 import { ownLaunchOf } from '../config/launch.ts';
 import { formatAddress } from '../core/address.ts';
+import { homeRelative } from '../core/paths.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
 import { STATS_RANGE_DAYS, type StatsRange } from '../register/stats.ts';
 import { UsageError, type ParsedArgs } from './args.ts';
@@ -163,7 +164,9 @@ function projectOf(teams: readonly Pick<RolledTeam, 'team' | 'config'>[], userHo
   if (folder === undefined) {
     return 'no project';
   }
-  return userHome !== '' && (folder === userHome || folder.startsWith(`${userHome}/`)) ? `~${folder.slice(userHome.length)}` : folder;
+  // homeRelative tells the home folder on every OS; a folder outside it stays as the config writes it.
+  const shown = userHome === '' ? folder : homeRelative(folder, userHome);
+  return shown.startsWith('~') ? shown : folder;
 }
 
 /**
