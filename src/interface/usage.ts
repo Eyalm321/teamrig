@@ -123,7 +123,18 @@ export function usageBody(input: UsageBodyInput): UsageBody {
     seconds: input.table.seconds,
     turns: input.table.turns,
     previousW: input.table.previousW,
-    sessions: input.sessions.map((use) => ({ ...use, tasks: use.tasks.map(({ task, w, seconds }) => ({ task, w, seconds })) })),
+    // Each field by name: one added to SessionUse reaches the document only with a doc line and a minor raise.
+    sessions: input.sessions.map((use) => ({
+      team: use.team,
+      session: use.session,
+      w: use.w,
+      seconds: use.seconds,
+      turns: use.turns,
+      taskW: use.taskW,
+      noTaskW: use.noTaskW,
+      previousW: use.previousW,
+      tasks: use.tasks.map(({ task, w, seconds }) => ({ task, w, seconds })),
+    })),
     projects: input.projects.map((use, index) => ({
       project: served.plain(`project ${index + 1}`, 'project', use.group),
       w: use.w,
