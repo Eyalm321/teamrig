@@ -46,6 +46,18 @@ describe('teamrig read usage', () => {
     assert.equal(answer['validUntil'], '2030-01-10T00:00:00.000Z');
   });
 
+  it("serves each cut's rows with the documented fields only", async () => {
+    const kit = new CliHarness({ ...TEAM, team: { id: 'app', project: '/srv/app' } });
+    await holdDay(kit);
+    const answer = served(await kit.run(READ_USAGE));
+    const keys = (cut: string): string[][] => rowsOf(answer, cut).map((row) => Object.keys(row).sort());
+    const session = ['noTaskW', 'previousW', 'seconds', 'session', 'taskW', 'tasks', 'team', 'turns', 'w'];
+    assert.deepEqual(keys('sessions'), [session, session]);
+    assert.deepEqual(keys('projects'), [['previousW', 'project', 'seconds', 'sessions', 'top', 'turns', 'w']]);
+    const taskKeys = ['previousW', 'seconds', 'task', 'team', 'top', 'w'];
+    assert.deepEqual(keys('tasks'), [taskKeys, taskKeys]);
+  });
+
   it("keeps one session's rows with --owner, and counts a --range past a week unpriced", async () => {
     const kit = new CliHarness({ ...TEAM, budget: { weeklyLimitW: 1_000_000 } });
     await holdDay(kit);
@@ -81,7 +93,9 @@ describe('teamrig read usage', () => {
     const kit = new CliHarness({ ...TEAM, team: { id: 'app', project: `/srv/ghp_${'a'.repeat(36)}` } });
     await holdDay(kit);
     const answer = served(await kit.run(READ_USAGE));
-    assert.equal((answer['cuts'] as unknown[]).length, 1);
+    const cuts = answer['cuts'];
+    assert.ok(Array.isArray(cuts));
+    assert.equal(cuts.length, 1);
     assert.doesNotMatch(JSON.stringify(answer), /ghp_a{36}/);
   });
 
