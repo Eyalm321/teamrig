@@ -153,6 +153,10 @@ export class FileCaseStore implements CaseStore {
       const { byId } = await this.named();
       // Every id a file names counts, a broken or newer one too, so an id is never given twice.
       const id = `C${Math.max(0, ...[...byId.keys()].map(idNumber)) + 1}`;
+      // toISOString throws on a time that is not finite, before headerProblems could name it.
+      if (!Number.isFinite(draft.header.at)) {
+        throw new CaseStoreError('at is not a time');
+      }
       const header: CaseHeader = { ...draft.header, id, status: 'draft' };
       const problems = headerProblems(headerRecord(header));
       if (problems.length > 0) {
@@ -181,6 +185,10 @@ export class FileCaseStore implements CaseStore {
       }
       if (read.state === 'unreadable') {
         throw new CaseStoreError(`${file} does not read: ${read.problems.join('; ')}`);
+      }
+      // Writing it back would leave two records claiming the header's id and none claiming this one.
+      if (read.record.header.id !== id) {
+        throw new CaseStoreError(`${file} holds ${read.record.header.id} in its header, not ${id}`);
       }
       const next = patched(read.record, patch);
       await this.files.write(path, formatCaseFile(next));

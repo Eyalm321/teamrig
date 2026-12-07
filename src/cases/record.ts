@@ -256,11 +256,20 @@ export function sectionsOf(kind: CaseKind): readonly string[] {
   return kind === 'change' ? CHANGE_SECTIONS : CASE_SECTIONS;
 }
 
+/**
+ * A section's text made safe to hold: a line that would read as a section heading (`## ` after any indent) gets a
+ * backslash before its first `#`, so text a task or a why carries never starts, ends or shadows a section. Markdown
+ * shows the line as typed.
+ */
+export function sectionSafe(text: string): string {
+  return text.replace(/^([ \t]*)(?=## )/gm, '$1\\');
+}
+
 /** A body from its sections' texts, every section of the kind present in order, an empty one left empty. */
 export function caseBody(kind: CaseKind, texts: Readonly<Record<string, string>>): string {
   return sectionsOf(kind)
     .map((name) => {
-      const text = (texts[name] ?? '').trim();
+      const text = sectionSafe((texts[name] ?? '').trim());
       return text === '' ? `## ${name}\n` : `## ${name}\n\n${text}\n`;
     })
     .join('\n');
@@ -284,7 +293,7 @@ export function sectionText(body: string, name: string): string | undefined {
 export function withSection(body: string, name: string, text: string): string {
   const lines = body.split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim() === `## ${name}`);
-  const block = [`## ${name}`, '', text.trim(), ''];
+  const block = [`## ${name}`, '', sectionSafe(text.trim()), ''];
   if (start < 0) {
     const kept = body.trimEnd();
     return `${kept === '' ? '' : `${kept}\n\n`}${block.join('\n')}`;
