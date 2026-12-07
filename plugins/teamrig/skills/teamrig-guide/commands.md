@@ -9236,7 +9236,8 @@ Flags:
 - `--usage --by session|project|task [--range 7d|30d|90d|180d|1y|all] [--tree] [--json]`: where the range's W went,
   in place of all the above, from the daily rollups (`budget rollup`), so only closed UTC days count, against the
   same number of days before. The first USAGE line gives the range's W, active time and turns and its change;
-  then one line per row, most W first:
+  then one line per row, most W first, at most 20, the rest summed on one `USAGE other: N more ..` line (W and
+  minutes; `other` in `--json`, null when nothing was folded):
   - `session`: its W, active minutes, turns, W a turn, coordination share (W that did no task's work), no-task share
     (task work that named no task), change (`new` when it used none before; left out when no day before is rolled
     up) and top three tasks by W.
