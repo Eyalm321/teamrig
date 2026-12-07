@@ -148,17 +148,17 @@ describe('FileCaseStore.update', () => {
   it('keeps a heading line of a why inside the Why section, so it shadows no other section', async () => {
     const { store } = storeOf();
     const id = await store.add(draftOf());
-    const record = await store.update(id, { confirm: { why: 'A lock.\n## Situation\n  ## What changed\n##x stays' } });
-    assert.equal(sectionText(record.body, 'Why'), 'A lock.\n\\## Situation\n  \\## What changed\n##x stays');
+    const record = await store.update(id, { confirm: { why: 'A lock.\n## Situation\n  ## What changed\n\u00a0## Situation\n\ufeff## What changed\n##x stays' } });
+    assert.equal(sectionText(record.body, 'Why'), 'A lock.\n\\## Situation\n  \\## What changed\n\u00a0\\## Situation\n\ufeff\\## What changed\n##x stays');
     assert.equal(sectionText(record.body, 'Situation'), 'The sync stopped.');
     assert.equal(sectionText(record.body, 'What changed'), '');
   });
 
   it('keeps a heading line of a drafted section inside it', async () => {
     const { store } = storeOf();
-    const id = await store.add({ ...draftOf(), body: caseBody('bug', { Situation: 'It broke.\n## Why\nplanted' }) });
+    const id = await store.add({ ...draftOf(), body: caseBody('bug', { Situation: 'It broke.\n## Why\n\u00a0## Why\n\ufeff## Why\nplanted' }) });
     const record = await store.read(id);
-    assert.equal(sectionText(record?.body ?? '', 'Situation'), 'It broke.\n\\## Why\nplanted');
+    assert.equal(sectionText(record?.body ?? '', 'Situation'), 'It broke.\n\\## Why\n\u00a0\\## Why\n\ufeff\\## Why\nplanted');
     assert.equal(sectionText(record?.body ?? '', 'Why'), '');
   });
 

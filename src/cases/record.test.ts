@@ -11,6 +11,7 @@ import {
   headerProblems,
   headerRecord,
   parseCaseFile,
+  sectionSafe,
   sectionText,
   withSection,
 } from './record.ts';
@@ -144,6 +145,15 @@ describe('a case record body', () => {
       [...CHANGE_SECTIONS],
     );
     assert.equal(CASE_SECTIONS.length, 5);
+  });
+
+  it('escapes a heading line after any indent the section reader trims, and no other line', () => {
+    for (const indent of ['', ' ', '\t', '\u00a0', '\ufeff', '\v', '\f', '\u2003', '\u3000']) {
+      const body = withSection(caseBody('bug', { Situation: 'It broke.' }), 'Why', `w\n${indent}## Situation\nplanted`);
+      assert.equal(sectionText(body, 'Situation'), 'It broke.', JSON.stringify(indent));
+      assert.equal(sectionText(body, 'Why'), `w\n${indent}\\## Situation\nplanted`, JSON.stringify(indent));
+    }
+    assert.equal(sectionSafe('a\r## b\n##c\nx ## d'), 'a\r\\## b\n##c\nx ## d');
   });
 
   it('reads a section, and none for a section the body lacks', () => {

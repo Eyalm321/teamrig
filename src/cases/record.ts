@@ -259,10 +259,11 @@ export function sectionsOf(kind: CaseKind): readonly string[] {
 /**
  * A section's text made safe to hold: a line that would read as a section heading (`## ` after any indent) gets a
  * backslash before its first `#`, so text a task or a why carries never starts, ends or shadows a section. Markdown
- * shows the line as typed.
+ * shows the line as typed. The indent is any white space but a line break, the same set `sectionText`'s trim drops
+ * (NBSP, BOM, VT, FF and the wide spaces as well as spaces and tabs).
  */
 export function sectionSafe(text: string): string {
-  return text.replace(/^([ \t]*)(?=## )/gm, '$1\\');
+  return text.replace(/^([^\S\r\n]*)(?=## )/gm, '$1\\');
 }
 
 /** A body from its sections' texts, every section of the kind present in order, an empty one left empty. */
