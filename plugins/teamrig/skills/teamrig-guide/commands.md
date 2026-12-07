@@ -9249,7 +9249,9 @@ Flags:
 
   A range of up to 7 days gives each W in percent of one account's week (the week's rate, as `budget` reads it);
   a longer one, or one while no rate is known, gives each row's share of the range. `<id|name>` keeps one session's
-  rows. W is raw, as the rollup holds it.
+  rows. W is weighted, as `budget` counts it: each model's `budget.modelWeights`, a helper's times
+  `budget.subagentWeight`. A task row names no model, so a task's W is an estimate: its session-day's task work
+  weighted over raw.
 
   ```text
   USAGE 2030-01-03..2030-01-09, 7 of 7 days rolled up: 2.41M W (24.1% of a week), 1012 min, 640 turns; +18% on the 7 days before

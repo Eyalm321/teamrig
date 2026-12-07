@@ -84,6 +84,19 @@ describe('teamrig budget --usage --by session', () => {
     ]);
   });
 
+  it('weighs W as budget counts it before pricing: a helper by budget.subagentWeight, a model by budget.modelWeights', async () => {
+    const kit = new CliHarness({ ...TEAM, budget: { weeklyLimitW: 1_000_000, subagentWeight: 2, modelWeights: [{ model: 'opus', weight: 3 }] } });
+    const sonnet = { ...useRow('bravo', 'work', 10_000, 1, 60), model: 'sonnet' };
+    await rollupDay(kit, '2030-01-08', [{ ...useRow('alpha', 'helper', 10_000, 1, 0), model: 'sonnet' }, sonnet, useRow('lead', 'work', 10_000, 1, 60)], [row('alpha', 'T1', 10_000, 0)]);
+    assert.deepEqual(await usageNextDay(kit, '--by', 'session'), [
+      'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 60k W (6.0% of a week), 2 min, 3 turns; no day of the 7 before rolled up',
+      'USAGE lead: 30k W (3.0% of a week), 1 min, 1 turn, 30k W a turn; coordination 0%, no task 0%; no task named',
+      'USAGE alpha: 20k W (2.0% of a week), 0 min, 1 turn, 20k W a turn; coordination 0%, no task 0%; top T1 20k W',
+      'USAGE bravo: 10k W (1.0% of a week), 1 min, 1 turn, 10k W a turn; coordination 0%, no task 0%; no task named',
+    ]);
+    assert.deepEqual((await kit.run(['budget', '--usage', '--by', 'task'])).stdout.filter((line) => line.startsWith('USAGE T1')), ['USAGE T1: 20k W (2.0% of a week), 0 min; by alpha 20k W']);
+  });
+
   it('prints the same table as one JSON object with --json', async () => {
     const kit = new CliHarness();
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 500, 1, 60)], [row('alpha', 'T1', 500, 60)]);
