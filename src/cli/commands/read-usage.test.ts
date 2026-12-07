@@ -56,6 +56,18 @@ describe('teamrig read usage', () => {
     assert.deepEqual([month['days'], month['wPerPct']], [30, null]);
   });
 
+  it('serves at most 20 rows a cut with the rest folded into its other, and W weighted as budget counts it', async () => {
+    const kit = new CliHarness({ ...TEAM, budget: { subagentWeight: 2 } });
+    const tasks = Array.from({ length: 23 }, (_, at) => task('alpha', `T${at + 1}`, 100 - at));
+    await rollupDay(kit, '2030-01-08', [useRow('alpha', 'helper', 2231, 0)], tasks);
+    kit.clock.advance(DAY_MS);
+    const answer = served(await kit.run(READ_USAGE));
+    assert.equal(answer['w'], 4462);
+    assert.equal(rowsOf(answer, 'tasks').length, 20);
+    assert.deepEqual(names(rowsOf(answer, 'tasks'), 'task')[0], ['T1', 200]);
+    assert.deepEqual(answer['other'], { sessions: null, projects: null, tasks: { rows: 3, w: 2 * (80 + 79 + 78), seconds: 180 } });
+  });
+
   it('moves its revision when a rollup of the range is written, and only then', async () => {
     const kit = new CliHarness();
     await holdDay(kit);
