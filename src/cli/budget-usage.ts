@@ -33,8 +33,20 @@ const WEEK_PRICED_DAYS = 7;
 
 const SECONDS_PER_MINUTE = 60;
 
+/** The most rows a cut lists; the rest fold into its one `other` row, so the table, lines and JSON alike, stays bounded. */
+export const USAGE_ROWS_MAX = 20;
+
+/** The rows a cut folded past `USAGE_ROWS_MAX`: how many, and their W and active time summed. */
+export interface UsageOther {
+  readonly rows: number;
+  readonly w: number;
+  readonly seconds: number;
+}
+
 /** `budget --usage --json`: the table with its span, its rows under the cut's own key. */
 export interface UsageJson extends Omit<UseTable, 'sessions'> {
+  /** The rows past `USAGE_ROWS_MAX`, folded; null when the cut has no more. */
+  readonly other: UsageOther | null;
   readonly by: UsageCut;
   readonly first: string;
   readonly last: string;
@@ -202,16 +214,29 @@ export async function usageCutsOf(runtime: CliRuntime, teams: readonly Pick<Roll
   };
 }
 
-/** The table `budget --usage --json` prints: the span, the rate, and the rows of the one cut asked. */
+/** The first `USAGE_ROWS_MAX` rows, most W first as they come, and the rest folded into one. */
+function capped<T extends { readonly w: number; readonly seconds: number }>(rows: readonly T[]): { readonly rows: readonly T[]; readonly other: UsageOther | null } {
+  const rest = rows.slice(USAGE_ROWS_MAX);
+  const other = rest.length === 0 ? null : { rows: rest.length, w: rest.reduce((sum, row) => sum + row.w, 0), seconds: rest.reduce((sum, row) => sum + row.seconds, 0) };
+  return { rows: rows.slice(0, USAGE_ROWS_MAX), other };
+}
+
+/** The table `budget --usage --json` prints: the span, the rate, and the rows of the one cut asked, at most `USAGE_ROWS_MAX` and `other`. */
 export function usageJsonOf({ sessions, projects, tasks, ...span }: UsageCuts, by: UsageCut, wPerPct: number | null): UsageJson {
   const head = { by, ...span, wPerPct };
   switch (by) {
-    case 'session':
-      return { ...head, sessions };
-    case 'project':
-      return { ...head, projects };
-    case 'task':
-      return { ...head, tasks };
+    case 'session': {
+      const { rows, other } = capped(sessions);
+      return { ...head, other, sessions: rows };
+    }
+    case 'project': {
+      const { rows, other } = capped(projects);
+      return { ...head, other, projects: rows };
+    }
+    case 'task': {
+      const { rows, other } = capped(tasks);
+      return { ...head, other, tasks: rows };
+    }
   }
 }
 
@@ -287,5 +312,6 @@ export function usageLines(usage: UsageJson, tree: boolean): string[] {
     ...(usage.projects ?? []).map((use) => groupLine(use, usage, tree)),
     ...(usage.tasks ?? []).map((use) => taskLine(use, usage, tree)),
   ];
-  return [`${span}: ${formatW(usage.w)} W${priced}, ${minutes(usage.seconds)}, ${turnsText(usage.turns)}; ${against}`, ...rows];
+  const other = usage.other === null ? [] : [`USAGE other: ${usage.other.rows} more ${usage.by === 'session' ? 'sessions' : usage.by === 'project' ? 'projects' : 'tasks'}, ${formatW(usage.other.w)} W (${shareText(usage.other.w, usage)}), ${minutes(usage.other.seconds)}`];
+  return [`${span}: ${formatW(usage.w)} W${priced}, ${minutes(usage.seconds)}, ${turnsText(usage.turns)}; ${against}`, ...rows, ...other];
 }

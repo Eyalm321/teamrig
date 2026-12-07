@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatRollup, ROLLUP_IN_STATE, rollupFileName, type TaskRow, type UseClass, type UseRow } from '../budget/rollup-file.ts';
+import { isRecord } from '../core/guards.ts';
 import { CliHarness, TEAM, type CliResult } from '../testing/cli-harness.ts';
 import { teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
@@ -111,6 +112,7 @@ describe('teamrig budget --usage --by session', () => {
       rolledUp: 1,
       previousRolledUp: 0,
       wPerPct: null,
+      other: null,
       w: 500,
       seconds: 60,
       turns: 1,
@@ -165,13 +167,30 @@ describe('teamrig budget --usage --by task', () => {
     assert.deepEqual((await usageNextDay(kit, '--by', 'task', '--tree', '--session', 'lead')).slice(1), ['USAGE app/T1: 600 W (60%), 1 min; by app/alpha 600 W', 'USAGE web/T1: 400 W (40%), 1 min; by web/front 400 W']);
   });
 
+  it('lists at most 20 rows, folding the rest into one other row, in the lines and in --json', async () => {
+    const kit = new CliHarness();
+    const tasks = Array.from({ length: 23 }, (_, at) => row('alpha', `T${at + 1}`, 1000 - at * 10, 60));
+    await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 30_000, 1, 1380)], tasks);
+    const lines = await usageNextDay(kit, '--by', 'task');
+    assert.equal(lines.length, 1 + 20 + 1);
+    assert.equal(lines[20], 'USAGE T20: 810 W (3%), 1 min; by alpha 810 W');
+    assert.equal(lines[21], 'USAGE other: 3 more tasks, 2k W (8%), 3 min');
+    const result = await kit.run(['budget', '--usage', '--by', 'task', '--json']);
+    ok(result);
+    const usage: unknown = JSON.parse(result.stdout.join('\n'));
+    assert.ok(isRecord(usage) && Array.isArray(usage['tasks']), 'a JSON object with a tasks list');
+    assert.equal(usage['tasks'].length, 20);
+    assert.deepEqual(usage['other'], { rows: 3, w: 2370, seconds: 180 });
+  });
+
   it("puts the rows under the cut's own key with --json", async () => {
     const kit = new CliHarness();
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 500, 1, 60)], [row('alpha', 'T1', 500, 60)]);
     kit.clock.advance(DAY_MS);
     const result = await kit.run(['budget', '--usage', '--by', 'task', '--json']);
     ok(result);
-    const usage = JSON.parse(result.stdout.join('\n')) as Record<string, unknown>;
+    const usage: unknown = JSON.parse(result.stdout.join('\n'));
+    assert.ok(isRecord(usage), 'a JSON object');
     assert.equal(usage['sessions'], undefined);
     assert.deepEqual(usage['tasks'], [{ team: 'app', task: 'T1', w: 500, seconds: 60, previousW: null, top: [{ team: 'app', session: 'alpha', w: 500 }] }]);
   });
