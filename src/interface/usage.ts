@@ -50,7 +50,8 @@ export interface ServedTaskUse {
 
 /**
  * The `usage` document's own fields: where the W of a range of days went, from the daily rollups, cut three ways at
- * once so a view switches cuts with no second read. W is raw, as the rollup holds it.
+ * once so a view switches cuts with no second read. W is weighted, as `budget` counts it. Each cut holds at most
+ * `budget --usage`'s 20 rows; the rest are folded into its `other`.
  */
 export interface UsageBody {
   /** The first and last day of the range (UTC days, as the rollups are kept), its length and how many are rolled up. */
@@ -69,9 +70,25 @@ export interface UsageBody {
   readonly sessions: readonly ServedSessionUse[];
   readonly projects: readonly ServedProjectUse[];
   readonly tasks: readonly ServedTaskUse[];
+  /** Each cut's rows past its first 20, folded: how many, their W and active time; null for a cut with no more. */
+  readonly other: ServedOthers;
   /** When the range moves to the next day, ISO in UTC: the clock alone makes the answer stale then. */
   readonly validUntil: string;
   readonly cuts: readonly Cut[];
+}
+
+/** A cut's folded rows. */
+export interface ServedOther {
+  readonly rows: number;
+  readonly w: number;
+  readonly seconds: number;
+}
+
+/** The folded rows of each cut. */
+export interface ServedOthers {
+  readonly sessions: ServedOther | null;
+  readonly projects: ServedOther | null;
+  readonly tasks: ServedOther | null;
 }
 
 export interface UsageBodyInput {
@@ -85,6 +102,7 @@ export interface UsageBodyInput {
   readonly sessions: readonly SessionUse[];
   readonly projects: readonly GroupUse[];
   readonly tasks: readonly TaskSpan[];
+  readonly other: ServedOthers;
   /** Epoch milliseconds. */
   readonly validUntil: number;
   readonly shapes: SecretShapes;
@@ -116,6 +134,7 @@ export function usageBody(input: UsageBodyInput): UsageBody {
       top: parts(use.top),
     })),
     tasks: input.tasks.map((use) => ({ team: use.team, task: use.task, w: use.w, seconds: use.seconds, previousW: use.previousW, top: parts(use.top) })),
+    other: { sessions: input.other.sessions, projects: input.other.projects, tasks: input.other.tasks },
     validUntil: new Date(input.validUntil).toISOString(),
     cuts: served.cuts,
   };

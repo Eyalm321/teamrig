@@ -4,7 +4,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { MS_PER_DAY } from '../../core/time.ts';
 import { usageBody } from '../../interface/index.ts';
 import { accountWeekOn } from '../account-teams.ts';
-import { rangeDaysOf, usageCutsOf, weekRateOf } from '../budget-usage.ts';
+import { capped, rangeDaysOf, usageCutsOf, weekRateOf } from '../budget-usage.ts';
 import { once, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /**
@@ -44,7 +44,10 @@ export function usageSource(scope: ReadScope): DocumentSource {
     async build() {
       const read = await days();
       const cuts = await usageCutsOf(runtime, [team], read, owner === null ? undefined : { team: kit.paths.team, session: owner });
-      const { sessions, projects, tasks, first, last, days: count, rolledUp, previousRolledUp, ...table } = cuts;
+      const { first, last, days: count, rolledUp, previousRolledUp, ...rest } = cuts;
+      // Each cut at most USAGE_ROWS_MAX rows and one folded rest, as budget --usage shows it, so the served rows stay bounded.
+      const { sessions: allSessions, projects: allProjects, tasks: allTasks, ...table } = rest;
+      const [sessions, projects, tasks] = [capped(allSessions), capped(allProjects), capped(allTasks)];
       const body = usageBody({
         table,
         first,
@@ -53,9 +56,10 @@ export function usageSource(scope: ReadScope): DocumentSource {
         rolledUp,
         previousRolledUp,
         wPerPct: await weekRateOf(runtime, team, count, now),
-        sessions,
-        projects,
-        tasks,
+        sessions: sessions.rows,
+        projects: projects.rows,
+        tasks: tasks.rows,
+        other: { sessions: sessions.other, projects: projects.other, tasks: tasks.other },
         validUntil: (Math.floor(now / MS_PER_DAY) + 1) * MS_PER_DAY,
         shapes: new SecretScanner(config.register.secretPatterns),
       });
