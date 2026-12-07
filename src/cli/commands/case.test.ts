@@ -62,11 +62,11 @@ describe('runCli case confirm (#2931)', () => {
 
   it("keeps a '## ' line of the why inside the Why section, so it shadows no other section", async () => {
     const kit = await drafted();
-    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'w\n## What changed\nfake', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'w\n## What changed\n ## What changed\n﻿## What changed\nfake', '--session', 'alpha'])).code, EXIT.ok);
     const [name] = await kit.files.list(CASES);
     const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
     const body = read.state === 'read' ? read.record.body : assert.fail(read.state);
-    assert.equal(sectionText(body, 'Why'), 'w\n\\## What changed\nfake');
+    assert.equal(sectionText(body, 'Why'), 'w\n\\## What changed\n \\## What changed\n﻿\\## What changed\nfake');
     assert.equal(sectionText(body, 'What changed'), '');
   });
 
