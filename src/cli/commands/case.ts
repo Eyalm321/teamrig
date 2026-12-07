@@ -14,20 +14,18 @@ import { openTeam } from './register-team.ts';
 export const CASE_WHY_MAX = 2000;
 
 /**
- * The session a record is the owning session's of: its first task's owner, read from the working set and then the
- * archive; the session that decided it when the task is gone, and the lead when only the owner did. A record can name a
- * task neither holds (one written by hand, or a task of another register), so an owner-decided one still has a
- * session that confirms it.
+ * The session a record is the owning session's of: the session that decided it, which holds the context its why
+ * needs (a handover line about a peer's task is still its writer's to settle); for one the owner decided, its first
+ * task's owner, read from the working set and then the archive, and the lead when the register holds that task
+ * nowhere (one written by hand, or a task of another register), so every record has a session that confirms it.
  */
 async function owningSession(register: Register, record: CaseRecord, lead: string): Promise<string> {
-  const task = record.header.tasks[0];
-  if (task !== undefined) {
-    const owner = (await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner;
-    if (owner !== undefined) {
-      return owner;
-    }
+  if (record.header.decidedBy !== OWNER_DECIDER) {
+    return record.header.decidedBy;
   }
-  return record.header.decidedBy === OWNER_DECIDER ? lead : record.header.decidedBy;
+  const task = record.header.tasks[0];
+  const owner = task === undefined ? undefined : ((await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner);
+  return owner ?? lead;
 }
 
 /** What the owning session does with a draft: keep it with its why (`confirm`), or turn it down with why not (`drop`). */
