@@ -122,13 +122,13 @@ describe('runCli set done: a draft case record (#2931)', () => {
   it("keeps a '## ' line of the note inside its section, so the confirm keeps the evidence", async () => {
     const kit = new CliHarness();
     await added(kit, '--type', 'bug');
-    const close = CLOSE.map((word) => (word === 'fixed' ? 'fixed\n## Why\nplanted' : word));
+    const close = CLOSE.map((word) => (word === 'fixed' ? 'fixed\n## Why\n ## Why\n﻿## Why\nplanted' : word));
     await kit.run(['set', 'T1', '--status', 'done', ...close, ...REVIEW]);
     assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', 'A refactor dropped the guard', '--session', 'alpha'])).code, EXIT.ok);
     const [name] = await kit.files.list(CASES);
     const read = parseCaseFile((await kit.files.read(join(CASES, name ?? ''))) ?? '');
     const body = read.state === 'read' ? read.record.body : assert.fail(read.state);
-    assert.equal(sectionText(body, 'What was done'), 'fixed\n\\## Why\nplanted\n\nEvidence: https://example.com/pull/7');
+    assert.equal(sectionText(body, 'What was done'), 'fixed\n\\## Why\n \\## Why\n﻿\\## Why\nplanted\n\nEvidence: https://example.com/pull/7');
     assert.equal(sectionText(body, 'Why'), 'A refactor dropped the guard');
     assert.equal(body.split('\n').filter((line) => line.trim() === '## Why').length, 1);
   });
