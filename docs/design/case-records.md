@@ -106,7 +106,8 @@ When a task is set done, teamrig drafts a record for it if it is a bug (`bug`), 
 done before and opened again (`reopen`) or a task the owner decided or asked for (`decision`), one draft a done in
 that order. No other finished task gets one. The draft takes its situation, what was done, what failed and what
 changed from the task's title, note, evidence and bug review, and its links from the web links those name; its Why
-stays empty. `set` names the draft, and the owning session (the owner of its task) confirms it in one step with
+stays empty. `set` names the draft, and the owning session (the session that decided it, here the task's owner; for
+a record the owner decided, the owner of its first task) confirms it in one step with
 `teamrig case confirm C<n> --why "<why>"`. `teamrig check` flags `CASE-UNCONFIRMED` on a draft still unconfirmed
 `register.check.caseDraftAfterHours` (24) after it was written. A draft that cannot be written warns and leaves the
 done as it is. Only `set` drafts: a task an issue tracker sync closes gets no draft. A line of the task's text or of
@@ -126,11 +127,12 @@ A handover may name the work block's decisions and dead ends in a `## Decisions 
 
 The ask for the handover names the section; it is optional, so a handover without it is still taken as ready. At the
 fresh start, teamrig writes each line as a draft record of that kind, decided by the session, linked to the tasks the
-line ends with, and lists the drafts in the start's note. The fresh session settles each: `teamrig case confirm C<n>
---why "<why>"` keeps it, `teamrig case drop C<n> --why "<why not>"` turns it down, and the file stays either way. At
-most 10 lines become drafts; a line past them, or one that does not read as a decision or a dead end, is counted in
-the note, never written. A line an earlier start of the same handover wrote (the same session, kind and title) is
-not written again.
+line ends with, and lists the drafts in the start's note. The fresh session settles each, also one about a peer's
+task, since it holds the context the why needs: `teamrig case confirm C<n> --why "<why>"` keeps it, `teamrig case
+drop C<n> --why "<why not>"` turns it down, and the file stays either way. At most 10 lines become drafts; a line
+past them, one that does not read as a decision or a dead end, or one holding a secret (the shapes `--why` is
+refused for, `register.secretPatterns` included) is counted in the note, never written. A line an earlier start
+wrote (the same session, kind and title) is not written again; the note names its record.
 
 ## What comes next
 

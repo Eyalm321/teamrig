@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { caseHeader } from '../testing/case-records.ts';
-import { capturedAlready, HANDOVER_CASES_MAX, handoverCases, handoverDraft } from './handover.ts';
+import { SecretScanner } from '../core/secrets.ts';
+import { capturedAs, HANDOVER_CASES_MAX, handoverCases, handoverDraft } from './handover.ts';
 import { headerProblems, headerRecord, sectionText, TITLE_MAX } from './record.ts';
 
 const CONTEXT = { model: 'some-model', cli: 'some-cli 1.0', teamSize: 3 };
@@ -23,6 +24,7 @@ describe('a handover read for its decisions and dead ends (#2931 point 6)', () =
       ],
       overCap: 0,
       unread: 0,
+      secret: 0,
     });
   });
 
@@ -33,7 +35,7 @@ describe('a handover read for its decisions and dead ends (#2931 point 6)', () =
   });
 
   it('reads nothing from a handover with no such section, or lines only under other headings', () => {
-    assert.deepEqual(handoverCases('## State\n\n- decision: not here\n\n## Next steps\n'), { cases: [], overCap: 0, unread: 0 });
+    assert.deepEqual(handoverCases('## State\n\n- decision: not here\n\n## Next steps\n'), { cases: [], overCap: 0, unread: 0, secret: 0 });
     assert.deepEqual(handoverCases('## Decisions and dead endsville\n\n- decision: no\n').cases, []);
   });
 
@@ -42,6 +44,15 @@ describe('a handover read for its decisions and dead ends (#2931 point 6)', () =
     const read = handoverCases(handover('Some prose.', '- idea: not a kind', '- decision:   ', ...many));
     assert.equal(read.cases.length, HANDOVER_CASES_MAX);
     assert.deepEqual([read.overCap, read.unread], [2, 3]);
+  });
+
+  it('leaves out a line holding a secret, counting it apart, before the cap', () => {
+    const scanner = new SecretScanner(['zz-secret-[0-9]+']);
+    const many = Array.from({ length: HANDOVER_CASES_MAX }, (_, at) => `- decision: choice ${at + 1}`);
+    const read = handoverCases(handover('- decision: Rotate zz-secret-42 next week (T3)', '- idea: zz-secret-7', ...many), scanner);
+    assert.deepEqual([read.cases.length, read.overCap, read.unread, read.secret], [HANDOVER_CASES_MAX, 0, 0, 2]);
+    assert.ok(!JSON.stringify(read.cases).includes('zz-secret'));
+    assert.equal(handoverCases(handover('- decision: Rotate zz-secret-42')).secret, 0, 'the built-in shapes alone');
   });
 
   it('cuts a long line to a title the schema takes', () => {
@@ -75,11 +86,11 @@ describe('the draft record of a handover line', () => {
     assert.equal(sectionText(draft.body, 'Situation'), "Named in api's handover at a context refresh.");
   });
 
-  it("knows a line an earlier start wrote: this session's record of the same kind and title", () => {
+  it("knows a line an earlier start wrote, by its record: this session's record of the same kind and title", () => {
     const one = { kind: 'decision', title: 'Keep the old parser', tasks: [] } as const;
-    const existing = [caseHeader({ kind: 'decision', title: 'Keep the old parser', decidedBy: 'api' })];
-    assert.equal(capturedAlready(existing, one, 'api'), true);
-    assert.equal(capturedAlready(existing, one, 'web'), false);
-    assert.equal(capturedAlready(existing, { ...one, kind: 'dead-end' }, 'api'), false);
+    const existing = [caseHeader({ id: 'C2', title: 'Other' }), caseHeader({ id: 'C5', kind: 'decision', title: 'Keep the old parser', decidedBy: 'api' })];
+    assert.equal(capturedAs(existing, one, 'api'), 'C5');
+    assert.equal(capturedAs(existing, one, 'web'), undefined);
+    assert.equal(capturedAs(existing, { ...one, kind: 'dead-end' }, 'api'), undefined);
   });
 });

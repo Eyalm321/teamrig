@@ -14,18 +14,16 @@ import { openTeam } from './register-team.ts';
 export const CASE_WHY_MAX = 2000;
 
 /**
- * The session a record is the owning session's of: its first task's owner, read from the working set and then the
- * archive; the session that decided it when the task is gone, and none when only the owner did.
+ * The session a record is the owning session's of: the session that decided it, which holds the context its why
+ * needs (a handover line about a peer's task is still its writer's to settle); for one the owner decided, its first
+ * task's owner, read from the working set and then the archive, and none when that task is gone.
  */
 async function owningSession(register: Register, record: CaseRecord): Promise<string | undefined> {
-  const task = record.header.tasks[0];
-  if (task !== undefined) {
-    const owner = (await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner;
-    if (owner !== undefined) {
-      return owner;
-    }
+  if (record.header.decidedBy !== OWNER_DECIDER) {
+    return record.header.decidedBy;
   }
-  return record.header.decidedBy === OWNER_DECIDER ? undefined : record.header.decidedBy;
+  const task = record.header.tasks[0];
+  return task === undefined ? undefined : ((await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner);
 }
 
 /** What the owning session does with a draft: keep it with its why (`confirm`), or turn it down with why not (`drop`). */

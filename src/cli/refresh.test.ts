@@ -691,8 +691,61 @@ describe('runCli: context refresh', () => {
     assert.match(fresh, /- C\d+ \(decision\) Keep the old parser/);
     assert.match(fresh, /- C\d+ \(dead-end\) Retrying hid the lock/);
     assert.ok(fresh.includes('(1 line(s) under ## Decisions and dead ends were left out: 0 past the first 10, 1 not'), fresh);
+    assert.ok(fresh.includes(', 0 held a secret)'), fresh);
     const names = await kit.files.list(join(TEAM_HOME, 'cases'));
     assert.equal(names.filter((name) => /-(keep-the-old-parser|retrying-hid-the-lock)\.md$/.test(name)).length, 2, names.join(', '));
+  });
+
+  it("lets the session that wrote a handover line about a peer's task confirm its draft, and check names that session (#2931)", async () => {
+    const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false } });
+    await handoverWritten(kit);
+    const added = await kit.run(['add', '--title', 'Parse it', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', '--session', 'bravo']);
+    const peer = /^ADDED (T\d+) /.exec(added.stdout[0] ?? '')?.[1] ?? assert.fail(added.stdout.join('\n'));
+    await kit.files.write(HANDOVER('alpha'), `## State\n\nx\n\n## Decisions and dead ends\n\n- decision: Keep the old parser (${peer})\n\n## Next steps\n\n1. y\n`);
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }));
+    const fresh = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') }));
+    const id = /- (C\d+) \(decision\) Keep the old parser/.exec(fresh)?.[1] ?? assert.fail(fresh);
+    kit.clock.advance(25 * 3_600_000);
+    assert.match((await kit.run(['check', '--session', 'lead'])).stdout.join('\n'), new RegExp(`CASE-UNCONFIRMED.*${id}.*: alpha confirms it`));
+    const refused = await kit.run(['case', 'confirm', id, '--why', 'it parses both forms', '--session', 'bravo']);
+    assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [`REFUSED ${id} is confirmed by its owning session, alpha, not bravo`]]);
+    const confirmed = await kit.run(['case', 'confirm', id, '--why', 'it parses both forms', '--session', 'alpha']);
+    assert.deepEqual([confirmed.code, confirmed.stdout], [EXIT.ok, [`CONFIRMED ${id} (decision) Keep the old parser`]]);
+  });
+
+  it('leaves a handover line holding a secret out of the drafts, counted, and names a line captured before by its record (#2931)', async () => {
+    const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false }, register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+    await handoverWritten(kit);
+    const handover = '## State\n\nx\n\n## Decisions and dead ends\n\n- decision: Rotate zz-secret-42 next week (T1)\n- dead-end: Retrying hid the lock\n\n## Next steps\n\n1. y\n';
+    await kit.files.write(HANDOVER('alpha'), handover);
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }));
+    const fresh = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') }));
+    assert.ok(fresh.includes('Your handover named 1 decision(s) and dead end(s)'), fresh);
+    assert.ok(fresh.includes('(1 line(s) under ## Decisions and dead ends were left out: 0 past the first 10, 0 not'), fresh);
+    assert.ok(fresh.includes(', 1 held a secret)'), fresh);
+    assert.ok(!fresh.includes('zz-secret'), fresh);
+    const cases = join(TEAM_HOME, 'cases');
+    const names = await kit.files.list(cases);
+    assert.equal(names.length, 1, names.join(', '));
+    assert.ok(!names.some((name) => name.includes('zz-secret') || name.includes('rotate')), names.join(', '));
+    const files = await Promise.all(names.map(async (name) => (await kit.files.read(join(cases, name))) ?? ''));
+    assert.ok(!files.some((file) => file.includes('zz-secret')));
+
+    // A later handover keeping the line writes no second record at its fresh start and names the first. The fresh
+    // start's first turn end measures its baseline; the refresh comes once the context grew past it.
+    await kit.files.write(TRANSCRIPT, transcript(100_000));
+    await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload() });
+    await kit.files.write(TRANSCRIPT, transcript(300_000));
+    await finishTask(kit, 'alpha');
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload() }));
+    await kit.files.write(HANDOVER('alpha'), handover.replace('\nx\n', '\nx, a block on\n'));
+    assert.equal((await kit.run(['refresh', '--ready', '--session', 'alpha'])).code, EXIT.ok);
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(true) }));
+    const again = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') }));
+    const first = /- (C\d+) \(dead-end\) Retrying hid the lock/.exec(fresh)?.[1] ?? assert.fail(fresh);
+    assert.ok(again.includes(`(1 line(s) under ## Decisions and dead ends were captured at an earlier start already: ${first})`), again);
+    assert.ok(!again.includes('Your handover named'), again);
+    assert.equal((await kit.files.list(cases)).length, 1);
   });
 
   it('says so when it cannot read the handover for its decisions, and the fresh start goes on (#2931)', async () => {
