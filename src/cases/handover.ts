@@ -1,3 +1,4 @@
+import { SecretScanner } from '../core/secrets.ts';
 import { TASK_ID } from '../register/model.ts';
 import { cut, linksIn } from './draft.ts';
 import { caseBody, FIELD_MAX, TITLE_MAX, type CaseContext, type CaseHeader } from './record.ts';
@@ -24,11 +25,12 @@ export interface HandoverCase {
   readonly tasks: readonly string[];
 }
 
-/** What the section held: the lines read, those past the cap, and the lines that did not read as one. */
+/** What the section held: the lines read, those past the cap, the lines that did not read as one, and those holding a secret. */
 export interface HandoverCases {
   readonly cases: readonly HandoverCase[];
   readonly overCap: number;
   readonly unread: number;
+  readonly secret: number;
 }
 
 const HEADING = /^#{1,6}[ \t]+(.*)$/;
@@ -73,16 +75,26 @@ function caseOf(line: string): HandoverCase | undefined {
   return title === '' ? undefined : { kind, title, tasks };
 }
 
-/** The decisions and dead ends a handover names, up to `HANDOVER_CASES_MAX`; none when it has no such section. */
-export function handoverCases(handover: string): HandoverCases {
-  const read = sectionLines(handover).map(caseOf);
+/**
+ * The decisions and dead ends a handover names, up to `HANDOVER_CASES_MAX`; none when it has no such section. A line
+ * `scanner` finds a secret in is left out and counted, since a record's file and slug are read by the whole team.
+ */
+export function handoverCases(handover: string, scanner: Pick<SecretScanner, 'find'> = new SecretScanner()): HandoverCases {
+  const lines = sectionLines(handover);
+  const clean = lines.filter((line) => scanner.find(line) === undefined);
+  const read = clean.map(caseOf);
   const cases = read.filter((one): one is HandoverCase => one !== undefined);
-  return { cases: cases.slice(0, HANDOVER_CASES_MAX), overCap: Math.max(0, cases.length - HANDOVER_CASES_MAX), unread: read.length - cases.length };
+  return {
+    cases: cases.slice(0, HANDOVER_CASES_MAX),
+    overCap: Math.max(0, cases.length - HANDOVER_CASES_MAX),
+    unread: read.length - cases.length,
+    secret: lines.length - clean.length,
+  };
 }
 
-/** Whether `existing` holds this session's record of the same kind and title, as an earlier start of the same handover wrote. */
-export function capturedAlready(existing: readonly CaseHeader[], one: HandoverCase, session: string): boolean {
-  return existing.some((header) => header.kind === one.kind && header.title === one.title && header.decidedBy === session);
+/** The id of this session's record of the same kind and title, as an earlier start of the same handover wrote; undefined when none. */
+export function capturedAs(existing: readonly CaseHeader[], one: HandoverCase, session: string): string | undefined {
+  return existing.find((header) => header.kind === one.kind && header.title === one.title && header.decidedBy === session)?.id;
 }
 
 /** The draft record of one handover line: decided by the session that wrote the handover, linked to its tasks. */
