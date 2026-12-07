@@ -3633,7 +3633,9 @@ and `previousW` (`null` when no day before is rolled up), then three cuts, each 
 three sessions by W; and `tasks`, each `{ "team", "task", "w", "seconds", "previousW", "top" }`, `top` the sessions
 that spent it. Each `top` entry is `{ "team", "session", "w" }`. `--owner` keeps one session's rows, `--range` sets
 the days (default `7d`). `validUntil` is the UTC day's end, when the range moves; `cuts` names a project folder left
-out for a secret's shape. W is raw, as the rollup holds it.
+out for a secret's shape. Each cut holds at most 20 rows; `other` folds the rest of each, `{ "sessions", "projects",
+"tasks" }`, each `{ "rows", "w", "seconds" }` or `null` when that cut has no more. W is weighted, as `budget`
+counts it, a task's an estimate, as `budget --usage` gives it.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
