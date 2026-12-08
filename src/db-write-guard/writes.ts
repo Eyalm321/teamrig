@@ -192,7 +192,9 @@ async function programWrites(
       return keyValueWrites(texts, input, read);
     case 'sql-command': {
       const sql = [...optionValues(texts, ['-c', '--command']), ...(await readAll(optionValues(texts, ['-f', '--file']), read)), ...input];
-      return sql.flatMap((text) => sqlWritesIn(text, client));
+      // A run that echoes its input shows its comments too, and what reads its output may run them: match it whole.
+      const reading = client === 'psql' && psqlEchoes(texts, sql) ? 'unknown' : client;
+      return sql.flatMap((text) => sqlWritesIn(text, reading));
     }
     case 'sql-execute':
       return [...optionValues(texts, ['-e', '--execute']), ...input].flatMap((text) => sqlWritesIn(text, client));
@@ -201,6 +203,43 @@ async function programWrites(
       return [...texts.slice(database + 1), ...optionValues(texts, ['-cmd']), ...input].flatMap((text) => sqlWritesIn(text, client));
     }
   }
+}
+
+/** psql's short options that take a value: the rest of their word, or the next word, is that value. */
+const PSQL_VALUED = 'cdfFhLopPRTUv';
+
+/** psql's long options that echo its input to its output, each also taken by any prefix past `--echo-`. */
+const PSQL_ECHO_OPTIONS: readonly string[] = ['echo-all', 'echo-queries', 'echo-errors'];
+
+/**
+ * True when a psql run echoes the SQL it reads, comments included, to its output: `-a`, `-e` or `-b`, alone or in a
+ * bundle (`-Xa`), their long names, or the ECHO variable set by `-v`, `--set`, `--variable` or `\set` in the SQL.
+ */
+function psqlEchoes(texts: readonly string[], sql: readonly string[]): boolean {
+  // `-vECHO=all`, `-v ECHO=all`, `--set=ECHO=all`; a match elsewhere only reads the run more strictly.
+  if (texts.some((text) => /(?:^|[v=])ECHO=/.test(text)) || sql.some((text) => /\\set\s+ECHO(?!\w)/.test(text))) {
+    return true;
+  }
+  for (let index = 0; index < texts.length; index += 1) {
+    const text = texts[index] ?? '';
+    if (text.startsWith('--')) {
+      const name = text.slice(2).split('=')[0] ?? '';
+      if (name.length > 'echo-'.length && PSQL_ECHO_OPTIONS.some((option) => option.startsWith(name))) {
+        return true;
+      }
+    } else if (text.startsWith('-')) {
+      for (const [at, letter] of [...text.slice(1)].entries()) {
+        if ('aeb'.includes(letter)) {
+          return true;
+        }
+        if (PSQL_VALUED.includes(letter)) {
+          index += at === text.length - 2 ? 1 : 0;
+          break;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /** True for a word a document shell runs as a script file: no option, no address such as `scheme://host`, a file extension. */

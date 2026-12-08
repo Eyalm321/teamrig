@@ -65,6 +65,18 @@ describe('dbWritesOf', () => {
     assert.deepEqual(await writes('docsh --eval "db.a.drop()"', ctx), ['docsh runs drop']);
   });
 
+  it('matches a psql run that echoes its input whole, since what reads its output may run its comments (#2536)', async () => {
+    const note = "'SELECT 1; -- DROP TABLE t'";
+    assert.deepEqual(await writes(`psql -c ${note} | psql other`), []);
+    const echoes = ['-a', '-e', '-b', '-Xa', '-qeX', '--echo-all', '--echo-queries', '--echo-errors', '--echo-q', '-v ECHO=all', '-vECHO=queries', '--set=ECHO=all', '--variable ECHO=errors'];
+    for (const echo of echoes) {
+      assert.deepEqual(await writes(`psql ${echo} -c ${note} | psql other`), ['psql runs DROP'], echo);
+    }
+    assert.deepEqual(await writes(`psql -c '\\set ECHO all' -c ${note} > out.sql`), ['psql runs DROP']);
+    // A value is no flag: `-U ae` names a user, `-dae` a database.
+    assert.deepEqual(await writes(`psql -U ae -dae -c ${note}`), []);
+  });
+
   it("matches a team's SQL program whole, comments included, since its shape names no server", async () => {
     const ctx = context({}, { programs: [{ name: 'duck', reads: 'sql-database-file' }, { name: 'pgx', reads: 'sql-execute' }] });
     // A dollar quote hides the `--` from PostgreSQL-like servers, so the DROP runs there.
