@@ -122,8 +122,6 @@ interface SqlReading {
   readonly postgres: boolean;
   /** `--` opens a comment only before a blank or a control character, or at the end (MySQL: `1--1` is arithmetic). */
   readonly dashNeedsSpace: boolean;
-  /** psql's backslash commands: the text of a print command is no SQL. */
-  readonly psqlCommands: boolean;
 }
 
 /**
@@ -132,21 +130,18 @@ interface SqlReading {
  */
 const SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'unknown'>, readonly SqlReading[]>> = {
   psql: [false, true].map((backslashEscapes) => ({
-    backslashEscapes, nestedComments: true, backticks: false, brackets: false, postgres: true, dashNeedsSpace: false, psqlCommands: true,
+    backslashEscapes, nestedComments: true, backticks: false, brackets: false, postgres: true, dashNeedsSpace: false,
   })),
   mysql: [false, true].map((backslashEscapes) => ({
-    backslashEscapes, nestedComments: false, backticks: true, brackets: false, postgres: false, dashNeedsSpace: true, psqlCommands: false,
+    backslashEscapes, nestedComments: false, backticks: true, brackets: false, postgres: false, dashNeedsSpace: true,
   })),
   sqlite: [{
-    backslashEscapes: false, nestedComments: false, backticks: true, brackets: true, postgres: false, dashNeedsSpace: false, psqlCommands: false,
+    backslashEscapes: false, nestedComments: false, backticks: true, brackets: true, postgres: false, dashNeedsSpace: false,
   }],
 };
 
 /** A block comment a server runs: MySQL's `/*!` and MariaDB's `/*M!`. */
 const RUN_COMMENT = /\/\*M?!/y;
-
-/** A psql meta-command that only prints its text: `\echo`, `\qecho`, `\warn`, the name whole. */
-const PSQL_PRINT = /\\(?:echo|qecho|warn)(?![A-Za-z])/y;
 
 /** A dollar quote's opening tag, `$$` or `$tag$`; a tag starts with no digit, so `$1` is a parameter. */
 const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][\w\u0080-￿]*)?\$/y;
@@ -195,8 +190,8 @@ function blockCommentEnd(sql: string, start: number, nested: boolean): number {
 }
 
 /**
- * The text a server runs, as one reading sees it: `--` and block comments and the text of a psql print meta-command
- * become a space. Strings, quoted names and dollar-quoted bodies stay: `\gexec` runs a string as SQL, and a body is
+ * The text a server runs, as one reading sees it: `--` and block comments become a space. The text of a psql print
+ * meta-command (`\echo`) stays, since psql can send its output on to something that runs it. Strings, quoted names and dollar-quoted bodies stay: `\gexec` runs a string as SQL, and a body is
  * code. MySQL's `/*! ... *\/` and MariaDB's `/*M! ... *\/` stay too, since they run.
  */
 function sqlRunText(sql: string, reading: SqlReading): string {
@@ -238,14 +233,6 @@ function sqlRunText(sql: string, reading: SqlReading): string {
       skip(end);
     } else if (character === '/' && next === '*' && !runComment(sql, at)) {
       skip(blockCommentEnd(sql, at, reading.nestedComments));
-    } else if (character === '\\' && reading.psqlCommands && psqlPrint(sql, at)) {
-      // Its text ends at the line's end or the next backslash, after which `\\` or a meta-command such as `\gexec`
-      // runs, or at a backquote, whose text psql runs as a shell command.
-      let end = PSQL_PRINT.lastIndex;
-      while (end < sql.length && !'\\\n\r`'.includes(sql[end] ?? '')) {
-        end += 1;
-      }
-      skip(end);
     } else {
       at += 1;
     }
@@ -259,15 +246,9 @@ function runComment(sql: string, at: number): boolean {
   return RUN_COMMENT.test(sql);
 }
 
-/** True for a psql print meta-command at `at`; PSQL_PRINT's lastIndex is then just past its name. */
-function psqlPrint(sql: string, at: number): boolean {
-  PSQL_PRINT.lastIndex = at;
-  return PSQL_PRINT.test(sql);
-}
-
 /**
  * The SQL writes a statement list for `client` names, upper case: `DROP` in `DROP TABLE t`. A write word only in a
- * comment, or in the text a psql `\echo` prints, names nothing; a write any of the client's readings runs counts.
+ * comment names nothing; a write any of the client's readings runs counts.
  */
 export function sqlWritesIn(sql: string, client: SqlClient): string[] {
   if (client === 'unknown') {

@@ -219,13 +219,10 @@ describe('sqlWritesIn', () => {
     }
   });
 
-  it('names no write for a write word only in a comment, or in the text a psql print command prints (#2536)', () => {
+  it('names no write for a write word only in a comment (#2536)', () => {
     const report = [
       '-- report after a cut listing create',
       'BEGIN READ ONLY;',
-      "\\echo '== 1 create issued, not confirmed'",
-      '\\qecho drop count',
-      '\\warn update pending',
       '/* an insert we never made,\n   nor a delete */',
       "SELECT count(*) AS creates FROM listing_intent WHERE note <> ''; -- no update here",
       'ROLLBACK;',
@@ -236,10 +233,12 @@ describe('sqlWritesIn', () => {
     }
   });
 
-  it('reads a psql print command only for psql: another client runs what follows it (#2536)', () => {
-    assert.deepEqual(sqlWritesIn('\\echo x; DROP TABLE t', 'psql'), []);
-    assert.deepEqual(sqlWritesIn('\\echo x; DROP TABLE t', 'mysql'), ['DROP']);
-    assert.deepEqual(sqlWritesIn('\\echo x; DROP TABLE t', 'sqlite'), ['DROP']);
+  it('counts the text of a psql print command, since psql can send its output on to something that runs it (#2536)', () => {
+    for (const client of CLIENTS) {
+      assert.deepEqual(sqlWritesIn('\\echo x; DROP TABLE t', client), ['DROP'], client);
+    }
+    assert.deepEqual(sqlWritesIn("\\o | psql other\n\\qecho 'DROP TABLE t'", 'psql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('\\echo create done\n\\warn update pending', 'psql'), ['CREATE', 'UPDATE']);
   });
 
   it('still names a write that runs: in a string a later \\gexec runs, a dollar-quoted body, a quoted name (#2536)', () => {
@@ -295,16 +294,6 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn("SELECT $$, '$$ -- ', 'x'; DROP TABLE t", 'mysql'), ['DROP']);
   });
 
-  it('ends a print text at the next backslash, backquote or line end, so a meta-command, SQL or shell command after it is read (#2536)', () => {
-    assert.deepEqual(sqlWritesIn('\\echo hi \\\\ DROP TABLE x', 'psql'), ['DROP']);
-    assert.deepEqual(sqlWritesIn("\\echo 'it\\'s' DELETE FROM t", 'psql'), ['DELETE']);
-    assert.deepEqual(sqlWritesIn('SELECT 1; \\echo created\nINSERT INTO t VALUES (1)', 'psql'), ['INSERT']);
-    assert.deepEqual(sqlWritesIn('\\echo `run DROP TABLE t`', 'psql'), ['DROP']);
-    assert.deepEqual(sqlWritesIn('\\qecho a `run TRUNCATE t`', 'psql'), ['TRUNCATE']);
-    assert.deepEqual(sqlWritesIn('\\warn x\rALTER TABLE t', 'psql'), ['ALTER']);
-    assert.deepEqual(sqlWritesIn('\\echoes CREATE TABLE t (a int)', 'psql'), ['CREATE'], 'only the print commands, whole');
-  });
-
   it('reads a dollar sign inside a name or a parameter as no dollar quote (#2536)', () => {
     assert.deepEqual(sqlWritesIn('SELECT a$b$ FROM t; -- create\n', 'psql'), []);
     assert.deepEqual(sqlWritesIn('SELECT $1 -- drop\n, $2$x', 'psql'), []);
@@ -312,7 +301,7 @@ describe('sqlWritesIn', () => {
   });
 
   it('reads a 4 MiB file of print lines, comments and dollar signs within two seconds (#2536)', () => {
-    const line = "\\echo '== a create count' -- and a comment\n/* drop */ SELECT $1, a$b, $$x$$;\n";
+    const line = "\\echo '== a count' -- and a create comment\n/* drop */ SELECT $1, a$b, $$x$$;\n";
     const big = line.repeat(Math.ceil((4 * 1024 * 1024) / line.length));
     const started = performance.now();
     assert.deepEqual(sqlWritesIn(big, 'psql'), []);

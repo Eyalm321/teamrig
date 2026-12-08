@@ -777,8 +777,9 @@ writes, naming the counts or preview to show the owner first:
 - **SQL through a built-in client**: `psql` (`-c`, a `-f` file, stdin), `mysql` and `mariadb` (`-e`, stdin) and
   `sqlite3` (the SQL after its database file, `-cmd`, stdin), with a statement that changes data or its schema:
   `INSERT`, `UPDATE`, `DELETE`, `DROP`, `TRUNCATE`, `ALTER`, `CREATE`, `GRANT`, `REVOKE`, `REPLACE INTO`, `MERGE INTO`.
-  Such a word only in a `--` or `/* */` comment, or (for `psql`) in the text of `\echo`, `\qecho` or `\warn` up to
-  the next backslash or backquote, is no write; one in a string (`\gexec` runs it), a dollar-quoted body or a block
+  Such a word only in a `--` or `/* */` comment is no write. The text of `\echo`, `\qecho` and `\warn` still counts,
+  since psql can send its output on to something that runs it, and so does a comment in a `psql` run that echoes its
+  input (`-a`, `-e`, `-b`, their `--echo-` names, or `ECHO` set by `-v`, `--set` or `\set`). One in a string (`\gexec` runs it), a dollar-quoted body or a block
   comment MySQL or MariaDB runs (`/*! */`, `/*M! */`) still is. Each client's comments and quotes are read its own
   way (MySQL's `--` needs a blank after it, only PostgreSQL nests block comments), with backslash escapes both on
   and off; the SQL of a program the team lists below is matched whole, comments included, since its shape names no server;
