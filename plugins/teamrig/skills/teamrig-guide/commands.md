@@ -7398,6 +7398,7 @@ not tell, and an effort the host forces on every session over the one the sessio
 of each, with the last run's values; a commit made outside a session drops an old `Made-by`. The team's
 `[commits.stamp]` set to false leaves the message as written. `[commits.coAuthor]` drop launches each session with an
 empty commit attribution, so the AI program adds no credit line of its own and these trailers are the only credit.
+These settings do not reach an AI program that loads no per-session settings file; the configuration reference names which.
 
 Flags: none.
 

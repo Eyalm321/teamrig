@@ -904,8 +904,7 @@ describe('teamrig launch', () => {
     });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(processes.ran[0]?.command, NODE);
-    const [script, settingsFlag, , ...rest] = processes.ran[0]?.args ?? [];
-    assert.deepEqual([script, settingsFlag, ...rest], [cli, '--settings', '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
+    assert.deepEqual(processes.ran[0]?.args, [cli, '--settings', SETTINGS, '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
   });
 
   it('uses the kit home it is given', async () => {
@@ -1098,6 +1097,19 @@ describe('teamrig launch', () => {
     // The team's task folder is a write root of the person's own sandbox; the handover folder never is (T5989, T6381).
     const added = ['--add-dir', join(TEAM_HOME, 'tasks')];
     assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
+  });
+
+  it('starts a Codex CLI session with no settings file, so github.stamp and commits.coAuthor drop do not reach it (#1455)', async () => {
+    const codex = '/usr/local/bin/codex';
+    const probe = new FakePathProbe({ folders: [APP], files: [codex] });
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const processes = new FakeProcesses();
+    const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'codex-cli'], commits: { coAuthor: 'drop' } });
+    const result = await kit.run([...LAUNCH, '--host', 'codex-cli', '--encoded-prompt', encodePrompt('Go on')], { probe, processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    const args = processes.ran[0]?.args ?? [];
+    assert.ok(!args.some((arg) => arg.includes('settings')), args.join(' '));
+    assert.deepEqual(JSON.parse((await kit.files.read(SETTINGS)) ?? 'null'), { attribution: { pr: stampFooter(), commit: '' } }, 'written host-blind, unread by Codex');
   });
 
   it("starts a Codex CLI session with no effort override when the person's own Codex config gives that effort, so codex queue reaches it (T6195)", async () => {

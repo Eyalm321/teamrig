@@ -61,6 +61,8 @@ export async function launchListing(runtime: CliRuntime, kit: Kit, config: KitCo
   if (Object.keys(settings).length === 0) {
     return { settingsFile: undefined, note: '' };
   }
+  // Written for every host: a launcher that takes no settings file (Codex CLI) leaves it unread. #3288 moves the write
+  // behind the launcher.
   const path = join(kit.paths.launchSettings, `${id}.settings.json`);
   await runtime.files.write(path, `${JSON.stringify(settings, null, 2)}\n`);
   const skillsWord = count === 1 ? 'skill' : 'skills';
