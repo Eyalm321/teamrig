@@ -91,6 +91,19 @@ describe('runCli set done: a draft case record (#2931)', () => {
     assert.deepEqual(await flagged(), []);
   });
 
+  it('warns on a cases folder it cannot read and still runs the rest of check, with no CASE-UNCONFIRMED for it', async () => {
+    const kit = new CliHarness();
+    await added(kit, '--type', 'bug');
+    await done(kit, ...REVIEW);
+    const [name] = await kit.files.list(CASES);
+    kit.files.denyRead(join(CASES, name ?? ''));
+    kit.clock.advance(25 * 3_600_000);
+    const result = await kit.run(['check', '--session', 'lead']);
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout.filter((line) => line.includes('CASE-UNCONFIRMED')), []);
+    assert.ok(result.stderr.some((line) => /^WARN .*cases: case records not read, so no CASE-UNCONFIRMED for this team: EACCES/.test(line)), result.stderr.join('\n'));
+  });
+
   it("names the session's model and AI CLI in the record's context, from its status snapshot, and unknown without one", async () => {
     const context = async (snapshot: string | null): Promise<unknown> => {
       const kit = new CliHarness();

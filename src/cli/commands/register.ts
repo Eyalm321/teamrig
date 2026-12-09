@@ -1321,7 +1321,18 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const goals = await Promise.all(teams.map(async (rolled) => ownGoalsOf(runtime, rolled)));
   const goalTags = await Promise.all(teams.map((rolled) => new KitTreeGoals(runtime, rolled.paths, rolled.config).recorded()));
   const askLines = await Promise.all(teams.map(async (rolled) => askingLinesOf(runtime, rolled)));
-  const caseDrafts = await Promise.all(teams.map(async (rolled) => (await caseStoreOf(runtime, rolled).list({ status: 'draft' })).headers));
+  // A cases folder that cannot be read warns and raises no CASE-UNCONFIRMED for its team, as a failed draft write
+  // warns and keeps the done: the records are a reader's aid, and one team's folder never stops the whole check.
+  const caseDrafts = await Promise.all(
+    teams.map(async (rolled) => {
+      try {
+        return (await caseStoreOf(runtime, rolled).list({ status: 'draft' })).headers;
+      } catch (error) {
+        runtime.out.stderr(`WARN ${rolled.paths.cases}: case records not read, so no CASE-UNCONFIRMED for this team: ${errorMessage(error)}`);
+        return [];
+      }
+    }),
+  );
   const checked = teams.map((rolled, index) => {
     const section = checkRegister(
       rolled,
