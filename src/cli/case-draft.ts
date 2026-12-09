@@ -6,7 +6,7 @@ import { KIT_NAME } from '../core/home.ts';
 import { STAMP_UNKNOWN } from '../core/stamp.ts';
 import type { Task } from '../register/fold.ts';
 import { itemTypeOf } from '../register/item-types.ts';
-import type { RegisterSnapshot } from '../register/snapshot.ts';
+import type { RegisterEvent, StatusEvent } from '../register/events.ts';
 import type { Team } from './commands/register-team.ts';
 import { fileLockOf } from './file-locks.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -17,8 +17,14 @@ export function caseStoreOf(runtime: CliRuntime, team: Pick<Team, 'config' | 'pa
   return new FileCaseStore(runtime.files, team.paths.cases, fileLockOf(runtime, team.paths.idsLock, team.config.lock));
 }
 
+/** What {@link statusesOf} reads of a snapshot: the window's starting statuses and the status lines after it. */
+export interface StatusLog {
+  readonly window: { readonly tasks: ReadonlyMap<string, Pick<Task, 'status'>> } | null;
+  readonly read: { readonly events: readonly (Pick<StatusEvent, 'type' | 'id' | 'status'> | { readonly type: Exclude<RegisterEvent['type'], 'status'> })[] };
+}
+
 /** A task's statuses in write order, from its status at the start of the log's window (when windowed) on. */
-export function statusesOf(snapshot: RegisterSnapshot, id: string): string[] {
+export function statusesOf(snapshot: StatusLog, id: string): string[] {
   const start = snapshot.window?.tasks.get(id)?.status;
   const written = snapshot.read.events.flatMap((event) => (event.type === 'status' && event.id === id ? [event.status] : []));
   return start === undefined ? written : [start, ...written];

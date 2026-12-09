@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { doneCaseKind } from '../cases/draft.ts';
 import { parseCaseFile, sectionText } from '../cases/record.ts';
-import type { RegisterSnapshot } from '../register/snapshot.ts';
-import { statusesOf } from './case-draft.ts';
+import type { TaskStatus } from '../register/model.ts';
+import { testTask } from '../testing/task.ts';
+import { statusesOf, type StatusLog } from './case-draft.ts';
 import { STAMP_UNKNOWN } from '../core/stamp.ts';
 import { CLAUDE_SESSION, CliHarness, KIT, TEAM_HOME } from '../testing/cli-harness.ts';
 import { EXIT } from './runtime.ts';
@@ -151,8 +152,8 @@ describe('runCli set done: a draft case record (#2931)', () => {
   });
 
   it("reads a task's statuses from its status at the log window's start, so a reopen across the window still counts", () => {
-    const event = (status: string) => ({ type: 'status', id: 'T1', status });
-    const snapshot = { window: { from: '2030-01-01T00:00:00.000Z', tasks: new Map([['T1', { status: 'done' }]]) }, read: { events: [event('in-progress'), event('done')] } } as unknown as RegisterSnapshot;
+    const event = (status: TaskStatus) => ({ type: 'status' as const, id: 'T1', status });
+    const snapshot: StatusLog = { window: { tasks: new Map([['T1', testTask({ status: 'done' })]]) }, read: { events: [event('in-progress'), event('done')] } };
     assert.deepEqual(statusesOf(snapshot, 'T1'), ['done', 'in-progress', 'done']);
     assert.equal(doneCaseKind({ bug: false, critical: false, statuses: statusesOf(snapshot, 'T1'), ownerDecided: false }), 'reopen');
     assert.deepEqual(statusesOf({ ...snapshot, window: null }, 'T1'), ['in-progress', 'done']);
