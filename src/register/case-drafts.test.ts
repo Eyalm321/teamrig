@@ -2,10 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CASE_AT, caseHeader } from '../testing/case-records.ts';
 import { caseDraftFlags } from './case-drafts.ts';
-import type { Task } from './fold.ts';
+import { testTask } from '../testing/task.ts';
 
 const HOUR = 3_600_000;
-const TASKS = new Map([['T12', { id: 'T12', owner: 'api' } as Task]]);
+const TASKS = new Map([['T12', testTask({ id: 'T12', owner: 'api' })]]);
 
 describe('CASE-UNCONFIRMED: a draft case record left unconfirmed', () => {
   it('rides on its task once past the hours, naming the owner and the confirm', () => {
