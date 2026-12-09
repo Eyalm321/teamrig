@@ -191,8 +191,9 @@ function blockCommentEnd(sql: string, start: number, nested: boolean): number {
 
 /**
  * The text a server runs, as one reading sees it: `--` and block comments become a space. The text of a psql print
- * meta-command (`\echo`) stays, since psql can send its output on to something that runs it. Strings, quoted names and dollar-quoted bodies stay: `\gexec` runs a string as SQL, and a body is
- * code. MySQL's `/*! ... *\/` and MariaDB's `/*M! ... *\/` stay too, since they run.
+ * meta-command (`\echo`) stays, since psql can send its output on to something that runs it. Strings, quoted names
+ * and dollar-quoted bodies stay: `\gexec` runs a string as SQL, and a body is code. MySQL's
+ * `/*! ... *\/` and MariaDB's `/*M! ... *\/` stay too, since they run.
  */
 function sqlRunText(sql: string, reading: SqlReading): string {
   let kept = '';
