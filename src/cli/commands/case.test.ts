@@ -77,4 +77,15 @@ describe('runCli case confirm (#2931)', () => {
     assert.doesNotMatch([...result.stdout, ...result.stderr].join('\n'), /zz-secret-12345/);
     assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
   });
+
+  it('gives an owner-decided record whose task the register does not hold to the lead to confirm', async () => {
+    const kit = await drafted();
+    const [name] = await kit.files.list(CASES);
+    const path = join(CASES, name ?? '');
+    await kit.files.write(path, ((await kit.files.read(path)) ?? '').replace(/"tasks": \[\s*"T1"\s*\]/, '"tasks": ["T9"]'));
+    const alpha = await kit.run(['case', 'confirm', 'C1', '--why', WHY, '--session', 'alpha']);
+    assert.deepEqual(alpha.stdout, ['REFUSED C1 is confirmed by its owning session, lead, not alpha']);
+    assert.equal((await kit.run(['case', 'confirm', 'C1', '--why', WHY, '--session', 'lead'])).code, EXIT.ok);
+    assert.deepEqual(await c1(kit), { status: 'confirmed', why: WHY });
+  });
 });
