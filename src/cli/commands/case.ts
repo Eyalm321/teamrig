@@ -15,9 +15,11 @@ export const CASE_WHY_MAX = 2000;
 
 /**
  * The session a record is the owning session's of: its first task's owner, read from the working set and then the
- * archive; the session that decided it when the task is gone, and none when only the owner did.
+ * archive; the session that decided it when the task is gone, and the lead when only the owner did. A record can name a
+ * task neither holds (one written by hand, or a task of another register), so an owner-decided one still has a
+ * session that confirms it.
  */
-async function owningSession(register: Register, record: CaseRecord): Promise<string | undefined> {
+async function owningSession(register: Register, record: CaseRecord, lead: string): Promise<string> {
   const task = record.header.tasks[0];
   if (task !== undefined) {
     const owner = (await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner;
@@ -25,7 +27,7 @@ async function owningSession(register: Register, record: CaseRecord): Promise<st
       return owner;
     }
   }
-  return record.header.decidedBy === OWNER_DECIDER ? undefined : record.header.decidedBy;
+  return record.header.decidedBy === OWNER_DECIDER ? lead : record.header.decidedBy;
 }
 
 /** `case confirm <C<n>> --why "<why>"`: the owning session confirms a draft case record, adding the why, in one step. */
@@ -49,9 +51,9 @@ export async function caseConfirm(args: ParsedArgs, runtime: CliRuntime): Promis
   if (record === undefined) {
     throw new RefusedError(`there is no readable case record ${id}`);
   }
-  const owner = await owningSession(team.register, record);
+  const owner = await owningSession(team.register, record, team.config.roles.lead);
   if (owner !== by) {
-    throw new RefusedError(`${id} is confirmed by its owning session, ${owner ?? 'the owner of its task'}, not ${by}`);
+    throw new RefusedError(`${id} is confirmed by its owning session, ${owner}, not ${by}`);
   }
   try {
     const confirmed = await store.update(id, { confirm: { why } });

@@ -1147,7 +1147,8 @@ other finished task gets one. Only a confirmed record is meant to be recalled la
 
 Flags:
 
-- `--session <id|name>`: the caller: the owning session.
+- `--session <id|name>`: the caller: the owning session, the owner of the record's first task; when the register
+  holds that task nowhere, the session that decided it, or the lead when the owner did.
 - `--why "<why>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
 
 Example:
