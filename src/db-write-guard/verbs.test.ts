@@ -6,9 +6,10 @@ import {
   documentShellWritesIn,
   keyValueCommandWritesIn,
   luaWritesIn,
-  sqlWritesIn,
+  sqlWritesIn as sqlWritesOfRun,
   type ClientRules,
 } from './verbs.ts';
+import type { SqlClient } from './sql-run-text.ts';
 
 const DOCUMENT: ClientRules = { nodeClients: [{ module: 'docstore', vocabulary: 'document' }], clientReceivers: [] };
 const KEY_VALUE: ClientRules = { nodeClients: [{ module: 'kvstore', vocabulary: 'key-value' }], clientReceivers: [] };
@@ -203,6 +204,9 @@ describe('luaWritesIn', () => {
 describe('sqlWritesIn', () => {
   const CLIENTS = ['psql', 'mysql', 'sqlite'] as const;
 
+  /** The writes of one text alone. */
+  const sqlWritesIn = (sql: string, client: SqlClient): string[] => sqlWritesOfRun([sql], client);
+
   it('names every writing statement, for each client', () => {
     for (const client of CLIENTS) {
       for (const [keyword, statement] of SQL_WRITE_STATEMENTS) {
@@ -303,6 +307,22 @@ describe('sqlWritesIn', () => {
     }
   });
 
+  it('reads the texts of one run together: once one is matched whole, all are (#2536)', () => {
+    const note = 'SELECT 1; -- a drop';
+    assert.deepEqual(sqlWritesOfRun([note, note], 'psql'), []);
+    assert.deepEqual(sqlWritesOfRun([note, '\\encoding sjis'], 'psql'), ['DROP']);
+    assert.deepEqual(sqlWritesOfRun(['SET NAMES gbk', note], 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesOfRun(['.echo on', note], 'sqlite'), ['DROP']);
+  });
+
+  it("finds where MySQL's and MariaDB's clients open a comment in a run of dashes (#2536)", () => {
+    for (const dashes of ['---', '----', '-----']) {
+      assert.deepEqual(sqlWritesIn(`SELECT 2 ${dashes} it's\n 1; SELECT 'a -- '; DROP TABLE t`, 'mysql'), ['DROP'], dashes);
+    }
+    assert.deepEqual(sqlWritesIn("--it's a header\nSELECT 'a -- '; DROP TABLE t", 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('--\n-- a drop\n--\nSELECT 1 --- a drop\n', 'mysql'), []);
+  });
+
   it('still skips a comment beside a client command it can follow (#2536)', () => {
     assert.deepEqual(sqlWritesIn("\\echo '== a count'\nSELECT 1; -- a create\n", 'psql'), []);
     assert.deepEqual(sqlWritesIn('use app;\nSELECT 1 -- a create\n\\G\nSELECT 2 -- a drop\n', 'mysql'), []);
@@ -366,7 +386,7 @@ describe('sqlWritesIn', () => {
     for (const start of ['SET standard_conforming_strings = off;\n', "SET client_encoding = 'sjis';\n", '\0', '\ufffd']) {
       assert.deepEqual(sqlWritesIn(start + note, 'psql'), ['DROP'], start);
     }
-    for (const start of ["SET sql_mode = 'NO_BACKSLASH_ESCAPES';\n", 'SET NAMES gbk;\n', '\0', '\ufffd']) {
+    for (const start of ["SET sql_mode = 'NO_BACKSLASH_ESCAPES';\n", 'SET NAMES gbk;\n', 'SET character_set_client = gbk;\n', '\0', '\ufffd']) {
       assert.deepEqual(sqlWritesIn(start + note, 'mysql'), ['DROP'], start);
     }
     for (const client of CLIENTS) {
@@ -410,9 +430,10 @@ describe('sqlWritesIn', () => {
 
   it('reads a 256 KiB run of one character or quote within two seconds, for each client (#2536)', () => {
     for (const client of CLIENTS) {
-      for (const run of ['a', '1', '$', '$a', "'", '"', '/*', '-', ':', "E'' ", '\n', '\\g', '[']) {
+      for (const run of ['a', '1', '$', '$a', "'", '"', '/*', '-', ':', "E'' ", '\n', '\\g', '[', ' ', '\t', 'use a ', '--', '---']) {
         const started = performance.now();
         sqlWritesIn(run.repeat(Math.ceil((256 * 1024) / run.length)), client);
+        sqlWritesIn(`use a${run.repeat(Math.ceil((256 * 1024) / run.length))}x`, client);
         assert.ok(performance.now() - started < 2000, `${client} ${JSON.stringify(run)}: ${Math.round(performance.now() - started)} ms`);
       }
     }
