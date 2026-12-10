@@ -782,8 +782,12 @@ writes, naming the counts or preview to show the owner first:
   input (`-a`, `-e`, `-b`, their `--echo-` names, or `ECHO` set by `-v`, `--set` or `\set`); a psqlrc that sets
   `ECHO` is not read. One in a string (`\gexec` runs it), a dollar-quoted body or a block comment MySQL or MariaDB
   runs (`/*! */`, `/*M! */`) still is. Each client's comments and quotes are read its own
-  way (MySQL's `--` needs a blank after it, only PostgreSQL nests block comments), with backslash escapes both on
-  and off; the SQL of a program the team lists below is matched whole, comments included, since its shape names no server;
+  way (MySQL's `--` needs a blank after it and its `#` opens one too, only PostgreSQL nests block comments), with
+  backslash escapes both on and off. SQL is matched whole, comments included, wherever the guard cannot follow how the
+  client reads it: a client's own command (any other psql backslash command, a sqlite3 line that starts with `.` or
+  `#`, a mysql line such as `source` or `system`), a psql variable, a setting that changes how strings end, text that
+  several files, `printf` or a word only known when it runs make up, and a program the team lists below, whose shape
+  names no server;
 - **a database program the team names**: `dbWriteGuard.programs` lists each by its `name` and the shape it `reads`
   its code in:
   - `document-shell`: `--eval` code, `-f` files and a script file named as a word (`fix.js`), calling a method that

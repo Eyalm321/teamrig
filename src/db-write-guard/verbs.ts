@@ -1,4 +1,5 @@
 import type { DbClientVocabulary, DbWriteGuardConfig } from '../config/types.ts';
+import { sqlRunTexts, type SqlClient } from './sql-run-text.ts';
 
 /**
  * The writes a piece of database code names: document-shell code, Node code that loads a client the team names, key-value
@@ -102,162 +103,13 @@ export function luaWritesIn(script: string): string[] {
 }
 
 /**
- * The SQL client a text goes to, which sets how its quotes, comments and backslash commands are read. `unknown` is a
- * program whose server's dialect the guard does not know, such as one a team lists: its text is matched whole,
- * comments included, since a server that quotes its own way may run what the three known ones read as a comment.
- */
-export type SqlClient = 'psql' | 'mysql' | 'sqlite' | 'unknown';
-
-/** How one setting of a server reads the quotes and comments of a SQL text. */
-interface SqlReading {
-  /** A backslash escapes the next character in a `'...'` or `"..."` string (MySQL, or PostgreSQL with standard_conforming_strings off). */
-  readonly backslashEscapes: boolean;
-  /** A `/*` inside a block comment opens a nested one (PostgreSQL); else the first `*\/` ends it. */
-  readonly nestedComments: boolean;
-  /** `` `name` `` quotes a name (MySQL, SQLite). */
-  readonly backticks: boolean;
-  /** `[name]` quotes a name (SQLite). */
-  readonly brackets: boolean;
-  /** PostgreSQL's dollar-quoted bodies and `E'...'` strings. */
-  readonly postgres: boolean;
-  /** `--` opens a comment only before a blank or a control character, or at the end (MySQL: `1--1` is arithmetic). */
-  readonly dashNeedsSpace: boolean;
-}
-
-/**
- * Each client's readings, each tried in turn: a comment is skipped only where every reading agrees the text is one,
- * so a setting that reads a quote or comment its own way can hide no write it runs.
- */
-const SQL_READINGS: Readonly<Record<Exclude<SqlClient, 'unknown'>, readonly SqlReading[]>> = {
-  psql: [false, true].map((backslashEscapes) => ({
-    backslashEscapes, nestedComments: true, backticks: false, brackets: false, postgres: true, dashNeedsSpace: false,
-  })),
-  mysql: [false, true].map((backslashEscapes) => ({
-    backslashEscapes, nestedComments: false, backticks: true, brackets: false, postgres: false, dashNeedsSpace: true,
-  })),
-  sqlite: [{
-    backslashEscapes: false, nestedComments: false, backticks: true, brackets: true, postgres: false, dashNeedsSpace: false,
-  }],
-};
-
-/** A block comment a server runs: MySQL's `/*!` and MariaDB's `/*M!`. */
-const RUN_COMMENT = /\/\*M?!/y;
-
-/** A dollar quote's opening tag, `$$` or `$tag$`; a tag starts with no digit, so `$1` is a parameter. */
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][\w\u0080-￿]*)?\$/y;
-
-/** A character that continues a name, so a `$` after it is part of that name, not a dollar quote. */
-const NAME_CHARACTER = /[\w$\u0080-￿]/;
-
-/** The index just past a quoted run that opens at `start` and closes at `close`; a doubled close stays inside it. */
-function quotedEnd(sql: string, start: number, close: string, backslash: boolean): number {
-  let at = start + 1;
-  while (at < sql.length) {
-    const character = sql[at];
-    if (backslash && character === '\\') {
-      at += 2;
-    } else if (character === close) {
-      if (sql[at + 1] !== close) {
-        return at + 1;
-      }
-      at += 2;
-    } else {
-      at += 1;
-    }
-  }
-  return sql.length;
-}
-
-/** The index just past a block comment that opens at `start`, nested ones too when the reading nests them. */
-function blockCommentEnd(sql: string, start: number, nested: boolean): number {
-  let depth = 1;
-  let at = start + 2;
-  while (at < sql.length) {
-    if (sql.startsWith('*/', at)) {
-      depth -= 1;
-      at += 2;
-      if (depth === 0) {
-        return at;
-      }
-    } else if (nested && sql.startsWith('/*', at)) {
-      depth += 1;
-      at += 2;
-    } else {
-      at += 1;
-    }
-  }
-  return sql.length;
-}
-
-/**
- * The text a server runs, as one reading sees it: `--` and block comments become a space. The text of a psql print
- * meta-command (`\echo`) stays, since psql can send its output on to something that runs it. Strings, quoted names
- * and dollar-quoted bodies stay: `\gexec` runs a string as SQL, and a body is code. MySQL's
- * `/*! ... *\/` and MariaDB's `/*M! ... *\/` stay too, since they run.
- */
-function sqlRunText(sql: string, reading: SqlReading): string {
-  let kept = '';
-  let from = 0;
-  let at = 0;
-  const skip = (end: number): void => {
-    kept += `${sql.slice(from, at)} `;
-    at = end;
-    from = end;
-  };
-  while (at < sql.length) {
-    const character = sql[at];
-    const next = sql[at + 1];
-    if (character === "'") {
-      const escapeString = reading.postgres && (sql[at - 1] === 'E' || sql[at - 1] === 'e') && !NAME_CHARACTER.test(sql[at - 2] ?? '');
-      at = quotedEnd(sql, at, "'", reading.backslashEscapes || escapeString);
-    } else if (character === '"') {
-      at = quotedEnd(sql, at, '"', reading.backslashEscapes);
-    } else if (character === '`' && reading.backticks) {
-      at = quotedEnd(sql, at, '`', false);
-    } else if (character === '[' && reading.brackets) {
-      at = quotedEnd(sql, at, ']', false);
-    } else if (character === '$' && reading.postgres && !NAME_CHARACTER.test(sql[at - 1] ?? '')) {
-      DOLLAR_TAG.lastIndex = at;
-      const tag = DOLLAR_TAG.exec(sql)?.[0];
-      if (tag === undefined) {
-        at += 1;
-      } else {
-        const close = sql.indexOf(tag, at + tag.length);
-        at = close === -1 ? sql.length : close + tag.length;
-      }
-    } else if (character === '-' && next === '-' && (!reading.dashNeedsSpace || (sql.charCodeAt(at + 2) || 0) <= 0x20)) {
-      // A carriage return ends the comment as a newline does.
-      let end = at + 2;
-      while (end < sql.length && sql[end] !== '\n' && sql[end] !== '\r') {
-        end += 1;
-      }
-      skip(end);
-    } else if (character === '/' && next === '*' && !runComment(sql, at)) {
-      skip(blockCommentEnd(sql, at, reading.nestedComments));
-    } else {
-      at += 1;
-    }
-  }
-  return kept + sql.slice(from);
-}
-
-/** True for a block comment at `at` that a server runs. */
-function runComment(sql: string, at: number): boolean {
-  RUN_COMMENT.lastIndex = at;
-  return RUN_COMMENT.test(sql);
-}
-
-/**
  * The SQL writes a statement list for `client` names, upper case: `DROP` in `DROP TABLE t`. A write word only in a
- * comment names nothing; a write any of the client's readings runs counts.
+ * comment names nothing; a write any of the client's readings runs counts (see {@link sqlRunTexts}).
  */
 export function sqlWritesIn(sql: string, client: SqlClient): string[] {
-  if (client === 'unknown') {
-    return [...new Set(namesOf(sql, SQL_WRITE, (keyword) => keyword.toUpperCase()))];
-  }
   const found = new Set<string>();
-  for (const reading of SQL_READINGS[client]) {
-    for (const name of namesOf(sqlRunText(sql, reading), SQL_WRITE, (keyword) => keyword.toUpperCase())) {
+  for (const text of sqlRunTexts(sql, client)) {
+    for (const name of namesOf(text, SQL_WRITE, (keyword) => keyword.toUpperCase())) {
       found.add(name);
     }
   }

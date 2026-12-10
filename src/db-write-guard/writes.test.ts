@@ -86,7 +86,43 @@ describe('dbWritesOf', () => {
     assert.deepEqual(await writes(`pgx -e "SELECT q'[it''s -- ]'; DROP TABLE t"`, ctx), ['pgx runs DROP']);
     assert.deepEqual(await writes(`pgx -e 'SELECT 1 -- DROP TABLE t'`, ctx), ['pgx runs DROP']);
     // The built-in clients read it by their own servers, where it is a comment.
-    assert.deepEqual(await writes(`sqlite3 app.db 'SELECT $$ -- $$; DROP TABLE t'; mysql -e 'SELECT $$ -- $$; DROP TABLE t'`, ctx), []);
+    assert.deepEqual(await writes("sqlite3 app.db 'SELECT 1 -- DROP TABLE t'; mysql -e 'SELECT 1 -- DROP TABLE t'", ctx), []);
+  });
+
+  it('skips the comments of SQL only where the line shows, letter for letter, what the client reads (#2536)', async () => {
+    const ctx = context({ [join(APP, 'a.sql')]: 'SELECT 1 -- DROP TABLE t\n', [join(APP, 'b.sql')]: 'SELECT 2 -- no change\n' });
+    for (const line of [
+      'psql -f a.sql',
+      'psql < a.sql',
+      'cat a.sql | psql',
+      "echo 'SELECT 1 -- DROP TABLE t' | psql",
+      "psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
+      'kubectl exec -i p -- psql < a.sql',
+      'psql "$URL" -f a.sql',
+    ]) {
+      assert.deepEqual(await writes(line, ctx), [], line);
+    }
+    for (const line of [
+      'cat a.sql b.sql | psql',
+      'cat -n a.sql | psql',
+      'cat a.sql "$F" | psql',
+      "printf 'SELECT 1 -- DROP TABLE t' | psql",
+      "echo 'SELECT 1 \\n-- DROP TABLE t' | psql",
+      'psql <<EOF\nSELECT $x -- DROP TABLE t\nEOF',
+      'psql -c "SELECT $x -- DROP TABLE t"',
+      'psql "-cSELECT $x -- DROP TABLE t"',
+    ]) {
+      assert.deepEqual(await writes(line, ctx), ['psql runs DROP'], line);
+    }
+    assert.deepEqual(await writes('cat a.sql b.sql | kubectl exec -i p -- psql', ctx), ['psql runs DROP in a container or on a remote host']);
+  });
+
+  it('matches whole the SQL of a mysql or sqlite3 run that echoes it or splits it another way (#2536)', async () => {
+    const note = "'SELECT 1 -- DROP TABLE t'";
+    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--default-character-set=gbk']) {
+      assert.deepEqual(await writes(`mysql ${word} -e ${note}`), ['mysql runs DROP'], word);
+    }
+    assert.deepEqual(await writes(`sqlite3 -echo app.db ${note}`), ['sqlite3 runs DROP']);
   });
 
   it('finds the writes a document shell evaluates, and none for a read', async () => {

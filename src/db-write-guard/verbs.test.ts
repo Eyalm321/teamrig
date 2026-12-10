@@ -252,13 +252,127 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn('SELECT 1 AS [-- x]; DROP TABLE y', 'sqlite'), ['DROP']);
   });
 
-  it('keeps the block comments MySQL and MariaDB run (#2536)', () => {
-    for (const client of CLIENTS) {
-      assert.deepEqual(sqlWritesIn('/*! DROP TABLE x */', client), ['DROP'], client);
-      assert.deepEqual(sqlWritesIn('/*!50000 TRUNCATE t */', client), ['TRUNCATE'], client);
-      assert.deepEqual(sqlWritesIn('/*M! DROP TABLE x */', client), ['DROP'], client);
-      assert.deepEqual(sqlWritesIn('/*M!100100 DELETE FROM t */', client), ['DELETE'], client);
+  it('keeps the block comments MySQL and MariaDB run, for mysql alone (#2536)', () => {
+    for (const [sql, keyword] of [
+      ['/*! DROP TABLE x */', 'DROP'],
+      ['/*!50000 TRUNCATE t */', 'TRUNCATE'],
+      ['/*M! DROP TABLE x */', 'DROP'],
+      ['/*M!100100 DELETE FROM t */', 'DELETE'],
+      ['SELECT /*+ SET_VAR(x = 1) */ 1; -- drop', 'DROP'],
+    ] as const) {
+      assert.deepEqual(sqlWritesIn(sql, 'mysql'), [keyword], sql);
+      assert.deepEqual(sqlWritesIn(sql, 'psql'), [], sql);
+      assert.deepEqual(sqlWritesIn(sql, 'sqlite'), [], sql);
     }
+    // Read as run text, the quote in it would open a string that hides the comment's end.
+    for (const client of ['psql', 'sqlite'] as const) {
+      assert.deepEqual(sqlWritesIn("/*! ' */ SELECT 1; -- ' */\nDROP TABLE t; -- '", client), ['DROP'], client);
+      assert.deepEqual(sqlWritesIn("/*! ' */ -- '\nDROP TABLE t", client), ['DROP'], client);
+    }
+  });
+
+  it('names a write after a client command whose text holds a comment opener (#2536)', () => {
+    for (const sql of [
+      '\\echo /*\nDROP TABLE t',
+      '\\qecho it is -- /*\nDROP TABLE t',
+      '\\d /*\nDROP TABLE t',
+      '\\pset title /*\nDROP TABLE t; -- */',
+      // A slash argument's own escape is no line break: the argument runs to the end of the written line.
+      "\\echo 'a\\nb /*'\nDROP TABLE t",
+      "\\echo 'it\\'s /*'\nDROP TABLE t",
+      // A carriage return ends no print command.
+      '\\echo x\r/*\nDROP TABLE t',
+      'COPY t FROM stdin;\n/*\n\\.\nDROP TABLE u',
+    ]) {
+      assert.deepEqual(sqlWritesIn(sql, 'psql'), ['DROP'], sql);
+    }
+    for (const sql of ['.print /*\nDROP TABLE t', 'SELECT 1;\n.print /*\nDROP TABLE t', "# it's\nDROP TABLE t -- '", '#/*\nDROP TABLE t']) {
+      assert.deepEqual(sqlWritesIn(sql, 'sqlite'), ['DROP'], sql);
+    }
+    for (const sql of [
+      '\\! echo /*\nDROP TABLE t',
+      'system echo /*\nDROP TABLE t',
+      'source a/*.sql\nDROP TABLE t',
+      '\\. a/*.sql\nDROP TABLE t',
+      '  TEE /tmp/*\nDROP TABLE t',
+      'use db/*\nDROP TABLE t',
+      'delimiter /*\nSELECT 1 /*\nDROP TABLE t /*',
+      '? /*\nDROP TABLE t',
+    ]) {
+      assert.deepEqual(sqlWritesIn(sql, 'mysql'), ['DROP'], sql);
+    }
+  });
+
+  it('still skips a comment beside a client command it can follow (#2536)', () => {
+    assert.deepEqual(sqlWritesIn("\\echo '== a count'\nSELECT 1; -- a create\n", 'psql'), []);
+    assert.deepEqual(sqlWritesIn('use app;\nSELECT 1 -- a create\n\\G\nSELECT 2 -- a drop\n', 'mysql'), []);
+  });
+
+  it('matches whole a psql text that uses or sets a variable, since its value may open a quote or a comment (#2536)', () => {
+    for (const sql of [
+      "\\set q ''''\nSELECT :q /* '; DROP TABLE t; -- */",
+      "SELECT :q /* '; DROP TABLE t; -- */",
+      "SELECT :'q' -- DROP TABLE t",
+      'SELECT :"q" -- DROP TABLE t',
+      'SELECT :{?q} -- DROP TABLE t',
+      'SELECT 1 AS q \\gset\n-- DROP TABLE t',
+      '\\echo :q\n-- DROP TABLE t',
+    ]) {
+      assert.deepEqual(sqlWritesIn(sql, 'psql'), ['DROP'], sql);
+    }
+    assert.deepEqual(sqlWritesIn("SELECT '1'::int, a[1 : 2], '10:30' -- a drop", 'psql'), []);
+  });
+
+  it("reads MySQL's # as a comment, so a /* in it opens nothing (#2536)", () => {
+    assert.deepEqual(sqlWritesIn('# /*\nDROP TABLE t', 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn("SELECT 1 # it's\n; DROP TABLE t -- '", 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT 1 # a drop\n', 'mysql'), []);
+    assert.deepEqual(sqlWritesIn("SELECT a # 'x -- ', 'DROP TABLE t' \\g", 'psql'), ['DROP']);
+  });
+
+  it('opens a dollar quote after a number or a parameter, and after no name (#2536)', () => {
+    for (const sql of [
+      'SELECT 1$$ /* $$; DROP TABLE t',
+      'SELECT $1$$ -- $$; DROP TABLE t',
+      'SELECT 1$a$ -- $a$; DROP TABLE t',
+      // Servers of different versions part these differently, so the text is matched whole.
+      'SELECT 1a$$ /* $$; DROP TABLE t',
+      'SELECT 0x1F$$ -- $$; DROP TABLE t',
+      "SELECT 1E'\\' -- '; DROP TABLE t",
+    ]) {
+      assert.deepEqual(sqlWritesIn(sql, 'psql'), ['DROP'], sql);
+    }
+    assert.deepEqual(sqlWritesIn('SELECT \u00e9$$ -- $$; DROP TABLE t', 'psql'), [], 'a non-ASCII letter starts a name');
+    assert.deepEqual(sqlWritesIn('SELECT $$ -- $$; DROP TABLE t', 'mysql'), ['DROP'], 'a newer MySQL reads dollar quotes');
+  });
+
+  it('names a write after a quote that only one of a client and its server reads its own way (#2536)', () => {
+    // A quoted name takes no backslash escape on PostgreSQL, whatever its strings take.
+    assert.deepEqual(sqlWritesIn('SELECT 1 AS "a\\"; DROP TABLE t -- "', 'psql'), ['DROP']);
+    // An escape string goes on past a line break.
+    assert.deepEqual(sqlWritesIn("SELECT E'a'\n'\\' -- ', 'DROP TABLE t'", 'psql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn("SELECT b'\\' -- ', 'DROP TABLE t'", 'psql'), ['DROP']);
+    // SQLite's bracketed name ends at the first ].
+    assert.deepEqual(sqlWritesIn("SELECT [a]] ' -- ', 'DROP TABLE t'", 'sqlite'), ['DROP']);
+    assert.deepEqual(sqlWritesIn("SELECT $a(') -- '), 'DROP TABLE t'", 'sqlite'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT "a\\" -- ", "DROP TABLE t"', 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT `a\\` -- `, `DROP TABLE t`', 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT 1 --\u0001 DROP TABLE t', 'mysql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT 1 --\u00a0 DROP TABLE t', 'mysql'), ['DROP'], 'no ASCII blank');
+  });
+
+  it('matches whole a text whose settings or bytes change how its strings end (#2536)', () => {
+    const note = 'SELECT 1; -- a drop';
+    for (const start of ['SET standard_conforming_strings = off;\n', "SET client_encoding = 'sjis';\n", '\0', '\ufffd']) {
+      assert.deepEqual(sqlWritesIn(start + note, 'psql'), ['DROP'], start);
+    }
+    for (const start of ["SET sql_mode = 'NO_BACKSLASH_ESCAPES';\n", 'SET NAMES gbk;\n', '\0', '\ufffd']) {
+      assert.deepEqual(sqlWritesIn(start + note, 'mysql'), ['DROP'], start);
+    }
+    for (const client of CLIENTS) {
+      assert.deepEqual(sqlWritesIn('\ufeff' + note, client), [], `${client}: a byte order mark`);
+    }
+    assert.deepEqual(sqlWritesIn("\ufeffE'\\' -- ', 'DROP TABLE t'", 'psql'), ['DROP']);
   });
 
   it("reads MySQL's -- as a comment only before a blank or a control character (#2536)", () => {
@@ -294,6 +408,16 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn("SELECT $$, '$$ -- ', 'x'; DROP TABLE t", 'mysql'), ['DROP']);
   });
 
+  it('reads a 256 KiB run of one character or quote within two seconds, for each client (#2536)', () => {
+    for (const client of CLIENTS) {
+      for (const run of ['a', '1', '$', '$a', "'", '"', '/*', '-', ':', "E'' ", '\n', '\\g', '[']) {
+        const started = performance.now();
+        sqlWritesIn(run.repeat(Math.ceil((256 * 1024) / run.length)), client);
+        assert.ok(performance.now() - started < 2000, `${client} ${JSON.stringify(run)}: ${Math.round(performance.now() - started)} ms`);
+      }
+    }
+  });
+
   it('reads a dollar sign inside a name or a parameter as no dollar quote (#2536)', () => {
     assert.deepEqual(sqlWritesIn('SELECT a$b$ FROM t; -- create\n', 'psql'), []);
     assert.deepEqual(sqlWritesIn('SELECT $1 -- drop\n, $2$x', 'psql'), []);
@@ -301,7 +425,7 @@ describe('sqlWritesIn', () => {
   });
 
   it('reads a 4 MiB file of print lines, comments and dollar signs within two seconds (#2536)', () => {
-    const line = "\\echo '== a count' -- and a create comment\n/* drop */ SELECT $1, a$b, $$x$$;\n";
+    const line = "\\echo '== a count' -- and a comment\n/* drop */ SELECT $1, a$b, $$x$$;\n";
     const big = line.repeat(Math.ceil((4 * 1024 * 1024) / line.length));
     const started = performance.now();
     assert.deepEqual(sqlWritesIn(big, 'psql'), []);
