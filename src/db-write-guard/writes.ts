@@ -150,12 +150,19 @@ async function writesOfLine(command: string, context: DbWriteContext, scan: Scan
     inherited: { ...scan.inherited, exact: scan.inherited.texts.length === 0 || (scan.inherited.exact && !/[;&|\n`(){}]/.test(command)) },
     wholeSql: scan.wholeSql || PSQL_SETTING.test(command),
   };
-  const redirectsGroup = feedsGroup(command);
+  const line: Line = { command, runs, redirectsGroup: feedsGroup(command) };
   const found: DbWrite[] = [];
   for (const run of runs) {
-    found.push(...(await writesOfRun(run, runs, redirectsGroup, context, read)));
+    found.push(...(await writesOfRun(run, line, context, read)));
   }
   return found;
+}
+
+/** A command line and the programs it runs. */
+interface Line {
+  readonly command: string;
+  readonly runs: readonly ProgramRun[];
+  readonly redirectsGroup: boolean;
 }
 
 /** True when a `<` follows a `)` on one line: it may feed a whole group, whose last command then reads what the others left. */
@@ -166,16 +173,43 @@ function feedsGroup(command: string): boolean {
   });
 }
 
-async function writesOfRun(
-  run: ProgramRun,
-  runs: readonly ProgramRun[],
-  redirectsGroup: boolean,
-  context: DbWriteContext,
-  scan: Scan,
-): Promise<DbWrite[]> {
-  const own = await inputOf(run, runs, (dir, path) => readAt(dir, path, context.home, scan.readText));
-  // What a pipe hands on may be all a group or a loop prints, of which the line's runs show the last command alone.
-  const ownExact = own.length === 0 || (own.length === 1 && !run.piped && !run.stdinArgs && !redirectsGroup && run.stdin?.dynamic !== true);
+/** A step that changes no file, up to the command after it: a folder, a variable or a shell option set. */
+const QUIET_STEP = /^\s*(?:#[^\n]*\n|(?:cd|export|set)\b(?:[^;&|<>`(){}\n])*(?:&&|;|\n))/;
+
+const QUIET_PROGRAMS: ReadonlySet<string> = new Set(['cd', 'export', 'set']);
+
+/** What may run a command of the line again, or run one before the command that holds it. */
+const REPEATS = /\b(?:for|foreach|while|until|select)\b|[`]|[$<>]\(/;
+
+/** True when nothing else on the line runs before `run`, so a file it reads holds what the guard reads of it now. */
+function filesSettled(run: ProgramRun, { command, runs }: Line): boolean {
+  if (REPEATS.test(command) || runs.slice(0, runs.indexOf(run)).some((other) => !QUIET_PROGRAMS.has(other.name))) {
+    return false;
+  }
+  let rest = command;
+  for (let step = QUIET_STEP.exec(rest); step !== null; step = QUIET_STEP.exec(rest)) {
+    rest = rest.slice(step[0].length);
+  }
+  // The line's first command: a program only known when it runs shows in no run.
+  const first = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*([^;&|<>`(){}\n]*)/.exec(rest)?.[1] ?? '';
+  const words = first.split(/\s+/);
+  const at = words.findIndex((word) => word === run.program.text || word.endsWith(`/${run.program.text}`));
+  return at !== -1 && !words.slice(0, at).some((word) => word.includes('$'));
+}
+
+async function writesOfRun(run: ProgramRun, line: Line, context: DbWriteContext, scan: Scan): Promise<DbWrite[]> {
+  const own = await inputOf(run, line.runs, (dir, path) => readAt(dir, path, context.home, scan.readText));
+  const settled = filesSettled(run, line);
+  const ownExact =
+    own.length === 0 ||
+    (own.length === 1 &&
+      // What a pipe hands on may be all a group or a loop prints, of which the line's runs show the last command alone.
+      !run.piped &&
+      !run.stdinArgs &&
+      !line.redirectsGroup &&
+      (run.stdin === undefined ? settled : !run.stdin.dynamic) &&
+      // One shell takes the last of two, another hands the program both.
+      run.redirections.filter((redirection) => /^0?</.test(redirection.operator)).length <= 1);
   const input: Input = own.length > 0 || run.piped ? { texts: own, exact: ownExact } : scan.inherited;
   const remote = remoteLineOf(run);
   if (remote !== undefined) {
@@ -189,7 +223,7 @@ async function writesOfRun(
     writes.length === 0 ? [] : [{ program, writes, entrypoint, elsewhere: scan.elsewhere }];
   const reading = readingOf(call.name, context.rules.programs);
   if (reading !== undefined) {
-    return write(call.name, unique(await programWrites(reading, call.args, { ...input, exact: input.exact && !scan.wholeSql }, read)));
+    return write(call.name, unique(await programWrites(reading, call.args, { ...input, exact: input.exact && !scan.wholeSql }, read, settled)));
   }
   if (NODE_RUNTIMES.has(call.name)) {
     return nodeWrites(call, input.texts, read, context.rules, write);
@@ -217,14 +251,16 @@ async function programWrites(
   args: readonly ShellWord[],
   input: Input,
   read: (path: string) => Promise<string | undefined>,
+  settled: boolean,
 ): Promise<string[]> {
   const texts = args.map((arg) => arg.text);
   const sqlWrites = async (onLine: readonly string[], paths: readonly string[] = []): Promise<string[]> => {
     const files = await readAll(paths, read);
     const sql = [...onLine, ...files, ...input.texts];
     // What one text sets holds for the next, so one the guard cannot see, whose quotes may stay open, makes them all
-    // match whole: a word only known when the line runs, a file it cannot read, input the line does not show.
-    const seen = input.exact && files.length === paths.length && !args.some((arg) => arg.dynamic && onLine.some((text) => arg.text.endsWith(text)));
+    // match whole: a word only known when the line runs, a file it cannot read or the line may change first, input
+    // the line does not show.
+    const seen = input.exact && files.length === paths.length && (settled || paths.length === 0) && !args.some((arg) => arg.dynamic && onLine.some((text) => arg.text.endsWith(text)));
     return sqlWritesIn(sql, seen && !readsItsOwnWay(client, texts, onLine, sql) ? client : 'unknown');
   };
   switch (shape) {
@@ -251,7 +287,7 @@ async function programWrites(
  * (`--delimiter`), or sets or loads settings its strings are read by (`--default-character-set`, `--defaults-file`,
  * `--init-command`), each in any short form it takes; a match elsewhere only reads the run more strictly.
  */
-const MYSQL_OWN_READING = /^(?:-[A-Za-z]*v|--(?:v|de|init))/;
+const MYSQL_OWN_READING = /^(?:-[A-Za-z]*v|--(?:loose[-_])?(?:v|de|init))/;
 
 /**
  * True when a client's words make it echo the SQL it reads, comments too, to what may run them, or read it by a rule
