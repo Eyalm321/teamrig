@@ -94,8 +94,7 @@ describe('dbWritesOf', () => {
     for (const line of [
       'psql -f a.sql',
       'psql < a.sql',
-      'cat a.sql | psql',
-      "echo 'SELECT 1 -- DROP TABLE t' | psql",
+      'cd sub && psql < ../a.sql; ls',
       "psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
       'kubectl exec -i p -- psql < a.sql',
       'psql "$URL" -f a.sql',
@@ -103,8 +102,14 @@ describe('dbWritesOf', () => {
       assert.deepEqual(await writes(line, ctx), [], line);
     }
     for (const line of [
+      // The line's runs show a group's last command alone, so nothing a pipe hands on counts as seen.
+      'cat a.sql | psql',
+      '(gen; cat a.sql) | psql',
+      '(read line; psql) < a.sql',
+      '(\nread line\npsql\n) 2>&1 \\\n< a.sql',
+      'psql < a.sql < b.sql',
+      'psql -f gone.sql -f a.sql',
       'cat a.sql b.sql | psql',
-      'cat -n a.sql | psql',
       'cat a.sql "$F" | psql',
       "printf 'SELECT 1 -- DROP TABLE t' | psql",
       "echo 'SELECT 1 \\n-- DROP TABLE t' | psql",
@@ -114,15 +119,26 @@ describe('dbWritesOf', () => {
     ]) {
       assert.deepEqual(await writes(line, ctx), ['psql runs DROP'], line);
     }
-    assert.deepEqual(await writes('cat a.sql b.sql | kubectl exec -i p -- psql', ctx), ['psql runs DROP in a container or on a remote host']);
+    for (const line of ['cat a.sql b.sql | kubectl exec -i p -- psql', "kubectl exec -i p -- sh -c 'read line; psql' < a.sql"]) {
+      assert.deepEqual(await writes(line, ctx), ['psql runs DROP in a container or on a remote host'], line);
+    }
   });
 
-  it('matches whole the SQL of a mysql or sqlite3 run that echoes it or splits it another way (#2536)', async () => {
+  it('matches whole the SQL of a run whose words make the client echo it or read it another way (#2536)', async () => {
     const note = "'SELECT 1 -- DROP TABLE t'";
-    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--default-character-set=gbk']) {
+    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--del=x', '--default-character-set=gbk', '--default-c=gbk', '--init-command=x', "-e 'SELECT 2'"]) {
       assert.deepEqual(await writes(`mysql ${word} -e ${note}`), ['mysql runs DROP'], word);
     }
-    assert.deepEqual(await writes(`sqlite3 -echo app.db ${note}`), ['sqlite3 runs DROP']);
+    for (const words of ['-echo app.db', '-init x.sql app.db', "-cmd '.echo on' app.db", "app.db '.trace stdout'"]) {
+      assert.deepEqual(await writes(`sqlite3 ${words} ${note}`), ['sqlite3 runs DROP'], words);
+    }
+    for (const words of ['-L out.log', '-XL out.log', '--log-file=out.log', "-c '\\encoding sjis'", "-c '\\echo x'", '"client_encoding=sjis"']) {
+      assert.deepEqual(await writes(`psql ${words} -c ${note}`), ['psql runs DROP'], words);
+    }
+    for (const line of [`PGCLIENTENCODING=SJIS psql -c ${note}`, `export PGCLIENTENCODING=SJIS; psql -c ${note}`, `PSQLRC=x psql -c ${note}`]) {
+      assert.deepEqual(await writes(line), ['psql runs DROP'], line);
+    }
+    assert.deepEqual(await writes(`psql -c 'SELECT 2' -c ${note}; mysql -e ${note}; sqlite3 app.db 'SELECT 2' ${note}`), []);
   });
 
   it('finds the writes a document shell evaluates, and none for a read', async () => {

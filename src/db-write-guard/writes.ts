@@ -40,7 +40,7 @@ type ReadText = (path: string) => Promise<string | undefined>;
 /** What a program reads on stdin, as far as the line shows it. */
 interface Input {
   readonly texts: readonly string[];
-  /** True when `texts` is one text, letter for letter what the program reads: only then may its comments be skipped. */
+  /** True when that is, letter for letter, what the program reads: only then may the comments of SQL be skipped. */
   readonly exact: boolean;
 }
 
@@ -50,7 +50,12 @@ interface Scan {
   readonly elsewhere: boolean;
   /** What the host hands the remote line on stdin: `kubectl exec -i p -- psql < fix.sql`. */
   readonly inherited: Input;
+  /** True when the line, or the one that hands it on, sets how a client reads its SQL: matched whole, comments included. */
+  readonly wholeSql: boolean;
 }
+
+/** What a line sets to change how psql reads its SQL: a character set, or a start file that may set one. */
+const PSQL_SETTING = /client_?encoding|psqlrc/i;
 
 /** The program a call starts and its words; the collector reads what a package runner starts (`npx tsx`) as a run of its own. */
 interface Call {
@@ -109,7 +114,7 @@ const SQLITE_VALUED: ReadonlySet<string> = new Set([
  * the guard cannot read, and code only known when the line runs, raise no doubt.
  */
 export async function dbWritesOf(command: string, context: DbWriteContext): Promise<DbWrite[]> {
-  return writesOfLine(command, context, { readText: (path) => readLocal(context.files, path), elsewhere: false, inherited: { texts: [], exact: true } });
+  return writesOfLine(command, context, { readText: (path) => readLocal(context.files, path), elsewhere: false, inherited: { texts: [], exact: true }, wholeSql: false });
 }
 
 /**
@@ -139,20 +144,43 @@ async function readLocal(files: Files, path: string): Promise<string | undefined
 
 async function writesOfLine(command: string, context: DbWriteContext, scan: Scan): Promise<DbWrite[]> {
   const runs = programsOf(command, context);
+  const read: Scan = {
+    ...scan,
+    // A line of more than one command may read part of what it is handed before a client reads the rest.
+    inherited: { ...scan.inherited, exact: scan.inherited.texts.length === 0 || (scan.inherited.exact && !/[;&|\n`(){}]/.test(command)) },
+    wholeSql: scan.wholeSql || PSQL_SETTING.test(command),
+  };
+  const redirectsGroup = feedsGroup(command);
   const found: DbWrite[] = [];
   for (const run of runs) {
-    found.push(...(await writesOfRun(run, runs, context, scan)));
+    found.push(...(await writesOfRun(run, runs, redirectsGroup, context, read)));
   }
   return found;
 }
 
-async function writesOfRun(run: ProgramRun, runs: readonly ProgramRun[], context: DbWriteContext, scan: Scan): Promise<DbWrite[]> {
+/** True when a `<` follows a `)` on one line: it may feed a whole group, whose last command then reads what the others left. */
+function feedsGroup(command: string): boolean {
+  return command.replaceAll('\\\n', ' ').split('\n').some((line) => {
+    const close = line.indexOf(')');
+    return close !== -1 && line.includes('<', close);
+  });
+}
+
+async function writesOfRun(
+  run: ProgramRun,
+  runs: readonly ProgramRun[],
+  redirectsGroup: boolean,
+  context: DbWriteContext,
+  scan: Scan,
+): Promise<DbWrite[]> {
   const own = await inputOf(run, runs, (dir, path) => readAt(dir, path, context.home, scan.readText));
-  const input = own.texts.length > 0 || run.piped ? own : scan.inherited;
+  // What a pipe hands on may be all a group or a loop prints, of which the line's runs show the last command alone.
+  const ownExact = own.length === 0 || (own.length === 1 && !run.piped && !run.stdinArgs && !redirectsGroup && run.stdin?.dynamic !== true);
+  const input: Input = own.length > 0 || run.piped ? { texts: own, exact: ownExact } : scan.inherited;
   const remote = remoteLineOf(run);
   if (remote !== undefined) {
     // The remote side's files are not the host's, and its folder is unknown.
-    const elsewhere: Scan = { readText: async () => undefined, elsewhere: true, inherited: input };
+    const elsewhere: Scan = { readText: async () => undefined, elsewhere: true, inherited: input, wholeSql: scan.wholeSql };
     return writesOfLine(remote.line, { ...context, cwd: undefined, dialect: remote.dialect }, elsewhere);
   }
   const call: Call = { name: run.name, args: run.args };
@@ -161,7 +189,7 @@ async function writesOfRun(run: ProgramRun, runs: readonly ProgramRun[], context
     writes.length === 0 ? [] : [{ program, writes, entrypoint, elsewhere: scan.elsewhere }];
   const reading = readingOf(call.name, context.rules.programs);
   if (reading !== undefined) {
-    return write(call.name, unique(await programWrites(reading, call.args, input, read)));
+    return write(call.name, unique(await programWrites(reading, call.args, { ...input, exact: input.exact && !scan.wholeSql }, read)));
   }
   if (NODE_RUNTIMES.has(call.name)) {
     return nodeWrites(call, input.texts, read, context.rules, write);
@@ -191,16 +219,13 @@ async function programWrites(
   read: (path: string) => Promise<string | undefined>,
 ): Promise<string[]> {
   const texts = args.map((arg) => arg.text);
-  const sqlWrites = (onLine: readonly string[], files: readonly string[] = []): string[] => {
-    // An echoing run shows its comments too, and what reads its output may run them: match it whole.
-    const whole = client === 'unknown' || echoesOrSplits(client, texts, [...onLine, ...files, ...input.texts]);
-    const dynamic = args.filter((arg) => arg.dynamic);
-    return [
-      // A word the line only knows when it runs may open a quote or a comment the guard cannot see.
-      ...onLine.flatMap((text) => sqlWritesIn(text, whole || dynamic.some((arg) => arg.text.endsWith(text)) ? 'unknown' : client)),
-      ...files.flatMap((text) => sqlWritesIn(text, whole ? 'unknown' : client)),
-      ...input.texts.flatMap((text) => sqlWritesIn(text, whole || !input.exact ? 'unknown' : client)),
-    ];
+  const sqlWrites = async (onLine: readonly string[], paths: readonly string[] = []): Promise<string[]> => {
+    const files = await readAll(paths, read);
+    const sql = [...onLine, ...files, ...input.texts];
+    // What one text sets holds for the next, so one the guard cannot see, whose quotes may stay open, makes them all
+    // match whole: a word only known when the line runs, a file it cannot read, input the line does not show.
+    const seen = input.exact && files.length === paths.length && !args.some((arg) => arg.dynamic && onLine.some((text) => arg.text.endsWith(text)));
+    return sqlWritesIn(sql, seen && !readsItsOwnWay(client, texts, onLine, sql) ? client : 'unknown');
   };
   switch (shape) {
     case 'document-shell': {
@@ -211,7 +236,7 @@ async function programWrites(
     case 'key-value-cli':
       return keyValueWrites(texts, input.texts, read);
     case 'sql-command':
-      return sqlWrites(optionValues(texts, ['-c', '--command']), await readAll(optionValues(texts, ['-f', '--file']), read));
+      return sqlWrites(optionValues(texts, ['-c', '--command']), optionValues(texts, ['-f', '--file']));
     case 'sql-execute':
       return sqlWrites(optionValues(texts, ['-e', '--execute']));
     case 'sql-database-file': {
@@ -222,20 +247,27 @@ async function programWrites(
 }
 
 /**
- * A mysql word that prints each statement (`-v`, also in a bundle), ends statements its own way or sets the character
- * set its strings are read in; a match elsewhere only reads the run more strictly.
+ * A mysql word that prints each statement (`-v`, also in a bundle, `--verbose`), ends statements its own way
+ * (`--delimiter`), or sets or loads settings its strings are read by (`--default-character-set`, `--defaults-file`,
+ * `--init-command`), each in any short form it takes; a match elsewhere only reads the run more strictly.
  */
-const MYSQL_OWN_READING = /^(?:-[A-Za-z]*v|--(?:v|delim|default-ch))/;
+const MYSQL_OWN_READING = /^(?:-[A-Za-z]*v|--(?:v|de|init))/;
 
-/** True when a client's words make it echo the SQL it reads, or read it by a rule of their own. */
-function echoesOrSplits(client: SqlClient, texts: readonly string[], sql: readonly string[]): boolean {
+/**
+ * True when a client's words make it echo the SQL it reads, comments too, to what may run them, or read it by a rule
+ * of its own: `sql` is all it reads, `onLine` what its words carry.
+ */
+function readsItsOwnWay(client: SqlClient, texts: readonly string[], onLine: readonly string[], sql: readonly string[]): boolean {
   switch (client) {
     case 'psql':
-      return psqlEchoes(texts, sql);
+      // A -c value that starts with a backslash is one command to its end, line breaks and all.
+      return psqlEchoes(texts, sql) || onLine.some((text) => text.startsWith('\\'));
     case 'mysql':
-      return texts.some((text) => MYSQL_OWN_READING.test(text));
+      // It joins the values of several -e options into one text.
+      return onLine.length > 1 || texts.some((text) => MYSQL_OWN_READING.test(text));
     case 'sqlite':
-      return texts.some((text) => /^--?echo$/.test(text));
+      // An -init file is not read here.
+      return texts.some((text) => /^--?(?:echo|init)$/.test(text));
     case 'unknown':
       return true;
   }
@@ -248,8 +280,9 @@ const PSQL_VALUED = 'cdfFhLopPRTUv';
 const PSQL_ECHO_OPTIONS: readonly string[] = ['echo-all', 'echo-queries', 'echo-errors'];
 
 /**
- * True when a psql run echoes the SQL it reads, comments included, to its output: `-a`, `-e` or `-b`, alone or in a
- * bundle (`-Xa`), their long names, or the ECHO variable set by `-v`, `--set`, `--variable` or `\set` in the SQL.
+ * True when a psql run echoes the SQL it reads, comments included, to its output or a log file: `-a`, `-e`, `-b` or
+ * `-L`, alone or in a bundle (`-Xa`), their long names, or the ECHO variable set by `-v`, `--set`, `--variable` or
+ * `\set` in the SQL.
  */
 function psqlEchoes(texts: readonly string[], sql: readonly string[]): boolean {
   // `-vECHO=all`, `-v ECHO=all`, `--set=ECHO=all`; a match elsewhere only reads the run more strictly.
@@ -260,12 +293,12 @@ function psqlEchoes(texts: readonly string[], sql: readonly string[]): boolean {
     const text = texts[index] ?? '';
     if (text.startsWith('--')) {
       const name = text.slice(2).split('=')[0] ?? '';
-      if (name.length > 'echo-'.length && PSQL_ECHO_OPTIONS.some((option) => option.startsWith(name))) {
+      if (name.startsWith('lo') || (name.length > 'echo-'.length && PSQL_ECHO_OPTIONS.some((option) => option.startsWith(name)))) {
         return true;
       }
     } else if (text.startsWith('-')) {
       for (const [at, letter] of [...text.slice(1)].entries()) {
-        if ('aeb'.includes(letter)) {
+        if ('aebL'.includes(letter)) {
           return true;
         }
         if (PSQL_VALUED.includes(letter)) {
@@ -288,9 +321,8 @@ async function inputOf(
   run: ProgramRun,
   runs: readonly ProgramRun[],
   readIn: (dir: string | undefined, path: string) => Promise<string | undefined>,
-): Promise<Input> {
+): Promise<string[]> {
   const texts: string[] = run.stdin === undefined ? [] : [run.stdin.text];
-  let exact = run.stdin?.dynamic !== true;
   for (const redirection of run.redirections) {
     if (/^0?<$/.test(redirection.operator) && redirection.target !== undefined && !redirection.target.dynamic) {
       texts.push(...(await readAll([redirection.target.text], (path) => readIn(run.dir, path))));
@@ -303,19 +335,14 @@ async function inputOf(
       continue;
     }
     const words = source.args.filter((arg) => !arg.dynamic).map((arg) => arg.text);
-    // An option may change what it prints (`cat -n`), and so may a word only known when it runs.
-    exact &&= words.length === source.args.length && !words.some((word) => word.startsWith('-'));
     if (ECHOES.has(source.name)) {
-      const line = words.filter((word) => !/^-[a-z]+$/i.test(word)).join(' ');
-      // Only a bash echo of text with no backslash prints its words as written, a blank between them.
-      exact &&= source.name === 'echo' && source.dialect === 'bash' && !line.includes('\\');
       // printf and `echo -e` turn a written `\n` into a line break, so `printf 'GET a\nDEL b'` pipes two commands.
-      texts.push(line.replace(/\\n/g, '\n'));
+      texts.push(words.filter((word) => !/^-[a-z]+$/i.test(word)).join(' ').replace(/\\n/g, '\n'));
     } else if (FILE_PRINTERS.has(source.name)) {
       texts.push(...(await readAll(words.filter((word) => !word.startsWith('-')), (path) => readIn(source.dir, path))));
     }
   }
-  return { texts, exact: exact && texts.length <= 1 };
+  return texts;
 }
 
 /** The text of a file a call names, read from where the call runs; undefined when that folder is unknown or it cannot be read. */

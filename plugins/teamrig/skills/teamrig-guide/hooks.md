@@ -785,9 +785,9 @@ writes, naming the counts or preview to show the owner first:
   way (MySQL's `--` needs a blank after it and its `#` opens one too, only PostgreSQL nests block comments), with
   backslash escapes both on and off. SQL is matched whole, comments included, wherever the guard cannot follow how the
   client reads it: a client's own command (any other psql backslash command, a sqlite3 line that starts with `.` or
-  `#`, a mysql line such as `source` or `system`), a psql variable, a setting that changes how strings end, text that
-  several files, `printf` or a word only known when it runs make up, and a program the team lists below, whose shape
-  names no server;
+  `#`, a mysql line such as `source` or `system`), a psql variable, a setting that changes how strings end, text a pipe
+  hands on, a file it cannot read, a word only known when it runs, and a program the team lists below, whose shape
+  names no server. One such text makes all that run reads match whole;
 - **a database program the team names**: `dbWriteGuard.programs` lists each by its `name` and the shape it `reads`
   its code in:
   - `document-shell`: `--eval` code, `-f` files and a script file named as a word (`fix.js`), calling a method that
