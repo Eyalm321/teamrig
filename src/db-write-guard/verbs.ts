@@ -103,12 +103,12 @@ export function luaWritesIn(script: string): string[] {
 }
 
 /**
- * The SQL writes a statement list for `client` names, upper case: `DROP` in `DROP TABLE t`. A write word only in a
- * comment names nothing; a write any of the client's readings runs counts (see {@link sqlRunTexts}).
+ * The SQL writes the texts one run of `client` reads name, upper case: `DROP` in `DROP TABLE t`. A write word only in
+ * a comment names nothing; a write any of the client's readings runs counts (see {@link sqlRunTexts}).
  */
-export function sqlWritesIn(sql: string, client: SqlClient): string[] {
+export function sqlWritesIn(sqls: readonly string[], client: SqlClient): string[] {
   const found = new Set<string>();
-  for (const text of sqlRunTexts(sql, client)) {
+  for (const text of sqlRunTexts(sqls, client)) {
     for (const name of namesOf(text, SQL_WRITE, (keyword) => keyword.toUpperCase())) {
       found.add(name);
     }

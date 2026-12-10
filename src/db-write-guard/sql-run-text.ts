@@ -28,7 +28,7 @@ const SQL_READINGS: Readonly<Record<KnownClient, readonly SqlReading[]>> = {
 };
 
 /** Text no reading can follow, whatever the client: bytes that are no UTF-8, and a NUL, at which a client may cut a line. */
-const UNREADABLE = /[\0�]/;
+const UNREADABLE = /[\0\ufffd]/;
 
 /**
  * Text in which a client reads some line or quote by a rule the lexer does not model: a line the client itself takes
@@ -37,14 +37,15 @@ const UNREADABLE = /[\0�]/;
 const CLIENT_READ: Readonly<Record<KnownClient, RegExp>> = {
   // The lines after `COPY ... FROM stdin` are data.
   psql: /\b(?:stdin|standard_conforming_strings|client_encoding|names)\b/i,
-  // A line that starts with a client command, but `use name;` alone on its line.
-  mysql: /\b(?:sql_mode|charset|character|names)\b|^[ \t\v\f]*(?:\?|(?:clear|connect|delimiter|edit|ego|exit|go|help|nopager|notee|nowarning|pager|print|prompt|query_attributes|quit|rehash|resetconnection|sandbox|source|ssl_session_data_print|status|system|tee|warnings)\b|use\b(?![ \t]+[\w$]+[ \t]*;?[ \t]*$))/im,
+  // A line that starts with a client command, but `use name;` alone on its line, or with dashes and no blank after
+  // them, which MariaDB's client takes as a comment and its server does not.
+  mysql: /\b(?:sql_mode|charset|character|names\b)|^[ \t\v\f]*--(?![ \t\v\f]|$)|^[ \t\v\f]*(?:\?|(?:clear|connect|delimiter|edit|ego|exit|go|help|nopager|notee|nowarning|pager|print|prompt|query_attributes|quit|rehash|resetconnection|sandbox|source|ssl_session_data_print|status|system|tee|warnings)\b|use\b(?![ \t]+[\w$]+[ \t]*(?:;[ \t]*)?$))/im,
   // A dot-command, or a `#` line the shell skips.
   sqlite: /^[.#]/m,
 };
 
 /** A name or keyword, with the `$` that PostgreSQL, MySQL and SQLite all let one hold past its start. */
-const WORD = /[A-Za-z_\u0080-￿][\w$\u0080-￿]*/y;
+const WORD = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
 
 const DIGITS = /\d+/y;
 
@@ -52,13 +53,13 @@ const DIGITS = /\d+/y;
 const PLAIN = /[ \t\n\v\f\r!%&()*+,.;<=>?\]^{|}~]+/y;
 
 /** A dollar quote's opening tag, `$$` or `$tag$`; a tag starts with no digit, so `$1` is a parameter. */
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][\w\u0080-￿]*)?\$/y;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y;
 
 /** A psql print command with its arguments, which run to the end of the line. */
 const PRINT_COMMAND = /\\(?:echo|qecho|warn)(?=[ \t\v\f\r\n]|$)[^\n]*/y;
 
 /** What psql substitutes a variable for, when a `:` stands before it: `:name`, `:'name'`, `:"name"`, `:{?name}`. */
-const VARIABLE = /:[\w'"{\u0080-￿]/;
+const VARIABLE = /:[\w'"{\u0080-\uffff]/;
 
 /** What may continue the string before it: PostgreSQL reads `E'a'`, a line break and `'b'` as one escape string. */
 const CONTINUED_STRING = /\s*(?:'|--)/y;
@@ -229,7 +230,8 @@ function dashesAt(sql: string, at: number, reading: SqlReading): Stretch | undef
   const after = sql[at + 2];
   if (reading.client === 'mysql' && after !== undefined && !/[ \t\n\v\f\r]/.test(after)) {
     // MySQL wants a blank after it (`1--1` is arithmetic); its server takes a control character too, its client does not.
-    return /[\0-\x1f\x7f]/.test(after) ? undefined : kept(at + 2);
+    // Past one dash alone: the next may open one (`--- x`).
+    return /[\0-\x1f\x7f]/.test(after) ? undefined : kept(at + 1);
   }
   return comment(lineCommentEnd(sql, at + 2, reading));
 }
@@ -296,23 +298,37 @@ function runTextOf(sql: string, reading: SqlReading): string | undefined {
   return text + sql.slice(from);
 }
 
-/**
- * What of a SQL text may run, one string for each reading of it. Only a comment that neither the client nor its
- * server ever runs is left out: strings, quoted names and dollar-quoted bodies stay (`\gexec` runs a string as SQL),
- * and a text that some reading cannot follow stays whole.
- */
-export function sqlRunTexts(sql: string, client: SqlClient): readonly string[] {
-  const text = sql.startsWith('﻿') ? sql.slice(1) : sql;
-  if (client === 'unknown' || UNREADABLE.test(text) || CLIENT_READ[client].test(text)) {
-    return [sql];
+/** One SQL text as each of its client's readings sees it; undefined when some reading cannot follow it. */
+function readingsOf(sql: string, client: KnownClient): string[] | undefined {
+  const text = sql.startsWith('\ufeff') ? sql.slice(1) : sql;
+  if (UNREADABLE.test(text) || CLIENT_READ[client].test(text)) {
+    return undefined;
   }
   const texts: string[] = [];
   for (const reading of SQL_READINGS[client]) {
     const runs = runTextOf(text, reading);
     if (runs === undefined) {
-      return [sql];
+      return undefined;
     }
     texts.push(runs);
+  }
+  return texts;
+}
+
+/**
+ * What may run of the SQL texts one run of a client reads, one string for each reading of each. Only a comment that
+ * neither the client nor its server ever runs is left out: strings, quoted names and dollar-quoted bodies stay
+ * (`\gexec` runs a string as SQL). Once some reading cannot follow one text, they all stay whole, since what one sets
+ * holds for the next.
+ */
+export function sqlRunTexts(sqls: readonly string[], client: SqlClient): readonly string[] {
+  const texts: string[] = [];
+  for (const sql of sqls) {
+    const readings = client === 'unknown' ? undefined : readingsOf(sql, client);
+    if (readings === undefined) {
+      return sqls;
+    }
+    texts.push(...readings);
   }
   return texts;
 }
