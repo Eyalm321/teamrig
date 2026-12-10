@@ -95,6 +95,11 @@ describe('dbWritesOf', () => {
       'psql -f a.sql',
       'psql < a.sql',
       'cd sub && psql < ../a.sql; ls',
+      'cd sub && psql -f ../a.sql | head',
+      'set -e\nexport PGPASSWORD=$P\n# a report\nPGUSER=x timeout 60 psql -f a.sql',
+      // What the line itself carries is no file another program may change first.
+      "./gen.sh && psql -c 'SELECT 1 -- DROP TABLE t'",
+      "./gen.sh; psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
       "psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
       'kubectl exec -i p -- psql < a.sql',
       'psql "$URL" -f a.sql',
@@ -108,6 +113,21 @@ describe('dbWritesOf', () => {
       '(read line; psql) < a.sql',
       '(\nread line\npsql\n) 2>&1 \\\n< a.sql',
       'psql < a.sql < b.sql',
+      "psql <<'A' < a.sql\nSELECT 1\nA",
+      'psql < gone.sql < a.sql',
+      // A file another program on the line may change before the client reads it.
+      "sed -i 's/^-- //' a.sql && psql -f a.sql",
+      'git checkout main -- a.sql; psql < a.sql',
+      '$GEN && psql -f a.sql',
+      'sh psql-gen.sh && psql -f a.sql',
+      '$GEN psql; psql -f a.sql',
+      'X="a b" $GEN psql; psql -f a.sql',
+      'cd psql; "$GEN"; psql -f ../a.sql',
+      '> b.sql; psql -f a.sql',
+      'psql -v x=$(./gen.sh) -f a.sql',
+      'psql -v x=`./gen.sh` -f a.sql',
+      'while true; do psql -f a.sql; ./gen.sh; done',
+      "bash -c './gen.sh; psql -f a.sql'",
       'psql -f gone.sql -f a.sql',
       'cat a.sql b.sql | psql',
       'cat a.sql "$F" | psql',
@@ -126,7 +146,7 @@ describe('dbWritesOf', () => {
 
   it('matches whole the SQL of a run whose words make the client echo it or read it another way (#2536)', async () => {
     const note = "'SELECT 1 -- DROP TABLE t'";
-    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--del=x', '--default-character-set=gbk', '--default-c=gbk', '--init-command=x', "-e 'SELECT 2'"]) {
+    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--del=x', '--loose-delimiter=x', '--default-character-set=gbk', '--default-c=gbk', '--init-command=x', "-e 'SELECT 2'"]) {
       assert.deepEqual(await writes(`mysql ${word} -e ${note}`), ['mysql runs DROP'], word);
     }
     for (const words of ['-echo app.db', '-init x.sql app.db', "-cmd '.echo on' app.db", "app.db '.trace stdout'"]) {
