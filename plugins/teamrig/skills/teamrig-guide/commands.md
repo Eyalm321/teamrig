@@ -5801,9 +5801,10 @@ differ where the pinned version's copy is kept, and, having run the new version 
 interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
 old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
 team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
-no entry for, files that do not match their own manifest or are pinned already, a version that does not answer or
-speaks no interface of teamrig's major, and an entry that changed while it ran. A host gets its first entry by the
-owner's edit of the config; this command changes one that is there.
+no entry for, files that do not match their own manifest or are pinned already, a host whose manifest's runtime is
+`node` (node may load code from outside the pinned files), a version that does not answer or speaks no interface of
+teamrig's major, and an entry that changed while it ran. A host gets its first entry by the owner's edit of the config;
+this command changes one that is there.
 
 The pin it replaces is kept beside the new one (`previous`), and its copy in the folder, so `--rollback` goes back
 with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and

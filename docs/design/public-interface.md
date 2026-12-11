@@ -305,10 +305,13 @@ terminal a **host**: a program teamrig runs, speaking a small protocol, in the m
   holds every listed file and no other, checked on each run. At most 256 files and 64 MiB together; a link below the
   manifest's folder is refused.
 - **Nothing looked up at run time.** A native entry is a program the system loads itself (on Windows an `.exe`), never
-  a script or a `.cmd`, `.bat` or `.ps1` launcher. A `node` host runs under the node teamrig runs on, with no flag and
-  no `NODE_OPTIONS`; its code is `.mjs` or `.cjs`, so no `package.json` decides how node reads it. Its bundle must be
-  **closed**: one bundled file, or every import relative and listed. Node still looks for a bare import's
-  `node_modules` in the folders above the copy; running it under node's permission model is a later slice.
+  a script or a `.cmd`, `.bat` or `.ps1` launcher; it starts in the copy's folder, where Windows looks for a DLL too, so
+  a native bundle lists the DLLs it loads. A `node` host's manifest is read and checked, its code `.mjs` or `.cjs` so no
+  `package.json` decides how node reads it, but teamrig **does not run one yet**. Node looks for a bare import the bundle
+  does not list in three places no hash covers: `node_modules` in each folder above the copy (on Windows
+  `C:\node_modules` too), and for a `.cjs` file's `require` also `$HOME/.node_modules` and `$HOME/.node_libraries`.
+  Node hosts run once node's permission model, its reads limited to the copy, is proven to cover module loading on the
+  node versions teamrig runs on.
 - **After a host update.** A check flag (HOST-CHANGED) names the host and what differs. `teamrig owner pin <host>`,
   which only the owner runs, shows both versions, runs the new one once for its capabilities and pins it, unless it
   speaks no interface of teamrig's major; `--preview` pins nothing. The pin before stays as `previous` and its copy in
