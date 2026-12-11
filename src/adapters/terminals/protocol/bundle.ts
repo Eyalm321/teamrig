@@ -121,7 +121,8 @@ function messageOf(error: unknown): string {
 /**
  * The transport to a pinned host bundle, run once per request line, as `pinnedTransport` is to a one-file program:
  * each run reads and checks the whole bundle, stages the checked bytes and runs the staged entry, with its pinned
- * arguments, the request line on stdin and the short environment. A `node` host gets no node flag but its entry.
+ * arguments, the request line on stdin, the short environment and the staged folder as its working folder: on Windows
+ * a DLL the bundle does not list is looked for there, so never in the folder teamrig was started in. A `node` host gets no node flag but its entry.
  * Every failure is an answer, never a throw.
  */
 export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
@@ -134,18 +135,20 @@ export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
     }
     let program: string;
     let args: readonly string[];
+    let cwd: string;
     try {
       const reading = await readBundle(pin, ports);
       if (reading.kind !== 'bundle') {
         return failed(`${label} ${notRun(reading)}`);
       }
       const { manifest } = reading.bundle;
-      const entry = join(await ports.stage(reading.bundle), ...manifest.entry.split('/'));
+      cwd = await ports.stage(reading.bundle);
+      const entry = join(cwd, ...manifest.entry.split('/'));
       program = manifest.runtime === 'node' ? ports.node : entry;
       args = manifest.runtime === 'node' ? [entry, ...pin.args] : pin.args;
     } catch (error) {
       return failed(`teamrig could not read or copy ${label}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(label, ports.run, { program, args, env, input: line });
+    return runPinned(label, ports.run, { program, args, env, cwd, input: line });
   };
 }
