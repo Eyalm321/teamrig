@@ -539,3 +539,35 @@ describe('exec log guard: the exec audit log a runtime pin and every approval li
     assert.equal(await decide(call('Bash', { command: 'cat my-exec/audit.jsonl.bak' })), undefined);
   });
 });
+
+describe('host copies guard: the folder of checked terminal hosts teamrig runs (#2282)', () => {
+  const COPY = 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12/host.exe';
+
+  it("refuses a session's file tool on a copy, in any of the files it writes, whatever the session's own team", async () => {
+    for (const [tool, input] of [
+      ['Write', { file_path: COPY, content: '' }],
+      ['Edit', { file_path: COPY, old_string: 'a', new_string: 'b' }],
+      ['MultiEdit', { file_path: COPY, edits: [] }],
+    ] as const) {
+      const decided = decisionOf(await outputOf(call(tool, input), env({ configPath: undefined })));
+      assert.equal(decided?.decision, 'deny', tool);
+      assert.match(decided.reason, /^teamrig host copies guard: this \w+ writes .+, in a team's terminal-hosts folder\. /);
+    }
+    const files = ['C:/w/notes.md', COPY].map((path) => ({ path, texts: [], change: undefined }));
+    assert.equal(decisionOf(replyText('tool-start', await serviceRoleGuardReply(editEventOf({ cwd: 'C:/w' }, files), env())))?.decision, 'deny');
+  });
+
+  it('refuses a shell line that names the folder or runs in it, a read too', async () => {
+    const decided = decisionOf(await outputOf(call('Bash', { command: `cat ${COPY}` }), env()));
+    assert.equal(decided?.decision, 'deny');
+    assert.match(decided.reason, /^teamrig host copies guard: this Bash line names a team's terminal-hosts folder or runs in it/);
+    assert.equal(await decide(call('PowerShell', { command: 'Copy-Item x host.exe' }, 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12')), 'deny');
+  });
+
+  it("passes the owner's command's name, the team's other files and another folder of the name", async () => {
+    assert.equal(await decide(call('Bash', { command: 'teamrig check' })), undefined);
+    assert.equal(await decide(call('Write', { file_path: 'C:/u/.teamrig/teams/shop/handover/lead.md', content: '' })), undefined);
+    assert.equal(await decide(call('Write', { file_path: 'C:/w/terminal-hosts/x.ts', content: '' })), undefined);
+    assert.equal(await decide(call('Bash', { command: 'ls terminal-hosts' })), undefined);
+  });
+});
