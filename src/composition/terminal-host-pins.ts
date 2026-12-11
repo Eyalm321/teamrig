@@ -68,15 +68,6 @@ export function hostPinChanges(
   read: ReadBundleFile = readBundleFile,
   platform: NodeJS.Platform = process.platform,
 ): HostPinChange {
-  const kept = async (sha256: string): Promise<HostManifest | undefined> => {
-    const path = keptManifestPath(dir, sha256);
-    const reading = await read(dirname(path), basename(path), MANIFEST_BYTES_CAP);
-    if (reading.kind !== 'bytes' || sha256Of(reading.bytes) !== sha256) {
-      return undefined;
-    }
-    const parsed = readManifest(reading.bytes);
-    return parsed.kind === 'manifest' ? parsed.manifest : undefined;
-  };
   const changeOf: HostPinChange = async (pinned) => {
     // A staged pin is judged on the team's own copy, which is what runs (`pinnedSource`).
     const { pin, read: readSource } = pinnedSource(dir, pinned, read);
