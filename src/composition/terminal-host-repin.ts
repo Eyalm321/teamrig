@@ -121,19 +121,23 @@ export function terminalHostOps(ports: HostRunPorts): TerminalHostOps {
 }
 
 /**
- * The real operations: this machine's files, each run held to the protocol's limits of time and output. `fileBytes`
- * reads a host of one file, as `teamrig check` does.
+ * The real ports: this machine's files, each run held to the protocol's limits of time and output. `fileBytes` reads a
+ * host of one file, as `teamrig check` does.
  */
-export function nodeTerminalHosts(env: Env, pid: number, fileBytes: Pick<FileBytes, 'read'>): TerminalHostOps {
+export function nodeHostRunPorts(env: Env, pid: number, fileBytes: Pick<FileBytes, 'read'>): HostRunPorts {
   const suffix = String(pid);
-  return terminalHostOps({
+  return {
     read: readBundleFile,
     readFile: async (path) => await fileBytes.read(path),
     stageFile: (dir) => privateStage(dir, suffix),
     stageBundle: (dir) => bundleStage(dir, suffix),
     run: nodeProgramRunner(PROTOCOL_TIME_LIMIT_MS, PROTOCOL_OUTPUT_CAP_BYTES),
     env,
-    node: process.execPath,
     platform: process.platform,
-  });
+  };
+}
+
+/** The real operations, over `nodeHostRunPorts`. */
+export function nodeTerminalHosts(env: Env, pid: number, fileBytes: Pick<FileBytes, 'read'>): TerminalHostOps {
+  return terminalHostOps(nodeHostRunPorts(env, pid, fileBytes));
 }

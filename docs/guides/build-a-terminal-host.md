@@ -132,7 +132,8 @@ The pane states:
 The team's owner names your host in the team config (`terminalHosts`), and only the owner sets it: a host of one file
 by its absolute path, its sha256 and its arguments; a host of more files by the path and sha256 of its
 `teamrig-host.json`, which lists every file ([the design](../design/public-interface.md#terminals-as-a-protocol)).
-Ship that manifest beside the files, and tell your users the sha256 of the release they install.
+Ship that manifest beside the files, and tell your users the sha256 of the release they install. Its `runtime` is
+`native`: teamrig refuses to run a `node` one until node can be held to the files listed.
 
 After an update, `teamrig check` says HOST-CHANGED with what differs, and the owner runs `teamrig owner pin <host>`:
 it shows the two versions, runs yours once for its capabilities, and pins it when it speaks an interface of teamrig's

@@ -18,7 +18,6 @@ export interface HostRunPorts extends Pick<PinnedRunPorts, 'run' | 'env'> {
   /** The stages of the copies in a team's folder of them. */
   readonly stageFile: (dir: string) => PinnedRunPorts['stage'];
   readonly stageBundle: (dir: string) => (bundle: CheckedBundle) => Promise<string>;
-  readonly node: string;
   readonly platform: NodeJS.Platform;
 }
 
@@ -50,7 +49,7 @@ export function pinnedSource(dir: string, pin: TerminalHostPin, read: ReadBundle
 export function hostTransport(dir: string, pin: TerminalHostPin, ports: HostRunPorts): Transport {
   const source = pinnedSource(dir, pin, ports.read);
   if ('manifest' in source.pin) {
-    return bundleTransport(source.pin, { read: source.read, stage: ports.stageBundle(dir), run: ports.run, env: ports.env, node: ports.node, platform: ports.platform });
+    return bundleTransport(source.pin, { read: source.read, stage: ports.stageBundle(dir), run: ports.run, env: ports.env, platform: ports.platform });
   }
   return pinnedTransport(source.pin, {
     read: async (path) => await ports.readFile(path),
