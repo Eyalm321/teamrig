@@ -162,20 +162,20 @@ describe('readBundle', () => {
 });
 
 describe('bundleTransport', () => {
-  it("runs a node host's staged entry under teamrig's node, with no other flag and the short env without NODE_OPTIONS", async () => {
+  it("runs a node host's staged entry under teamrig's node, with no other flag, in its folder, and the short env without NODE_OPTIONS", async () => {
     const recorded = portsOf({ env: { PATH: '/bin', NODE_OPTIONS: '--require /tmp/x.cjs', NODE_PATH: '/tmp', GH_TOKEN: 'key' } });
     assert.deepEqual(await bundleTransport(PIN, recorded.ports)(LINE), { kind: 'answered', output: OK.stdout });
-    assert.deepEqual(recorded.runs, [{ program: '/usr/bin/the-node', args: [join(STAGED, PIN.sha256, 'dist', 'host.mjs'), '--serve'], env: { PATH: '/bin' }, input: LINE }]);
+    assert.deepEqual(recorded.runs, [{ program: '/usr/bin/the-node', args: [join(STAGED, PIN.sha256, 'dist', 'host.mjs'), '--serve'], env: { PATH: '/bin' }, cwd: join(STAGED, PIN.sha256), input: LINE }]);
     assert.deepEqual(recorded.staged.map(({ files }) => files), [new Map(Object.entries(FILES))]);
   });
 
-  it("runs a native host's staged entry itself", async () => {
+  it("runs a native host's staged entry itself, in the staged folder", async () => {
     const files = { 'bin/host': new Uint8Array([0x7f, 0x45, 0x4c, 0x46]) };
     const manifest = manifestOf(files, { runtime: 'native', entry: 'bin/host' });
     const pin = { ...PIN, sha256: sha256Of(manifest) };
     const recorded = portsOf({ manifest, files });
     await bundleTransport(pin, recorded.ports)(LINE);
-    assert.deepEqual(recorded.runs.map(({ program, args }) => [program, args]), [[join(STAGED, pin.sha256, 'bin', 'host'), ['--serve']]]);
+    assert.deepEqual(recorded.runs.map(({ program, args, cwd }) => [program, args, cwd]), [[join(STAGED, pin.sha256, 'bin', 'host'), ['--serve'], join(STAGED, pin.sha256)]]);
   });
 
   it('reads and checks the whole bundle again on every request', async () => {
