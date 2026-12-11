@@ -121,6 +121,9 @@ The pane states:
 - **No shell, a short environment.** The program runs with its pinned arguments only, and an environment of `PATH`,
   `SystemRoot`, `TEMP`, `TMP`, `TMPDIR`, `HOME`, `USERPROFILE` and `LANG`: never the GitHub key or any other teamrig
   credential.
+- **Its own folder as the working folder.** The program starts in the folder of teamrig's copy, never the one teamrig
+  was started in. On Windows a DLL is looked for in the working folder too, so a native bundle lists every DLL it
+  loads that is not part of Windows.
 - **Your answers are outside data.** Each is size-capped and checked field by field against the protocol; a `held` or
   `failed` reason is quoted, never acted on.
 
