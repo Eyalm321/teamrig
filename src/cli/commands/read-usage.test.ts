@@ -12,7 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_USAGE = ['read', 'usage', '--json'] as const;
 
 function useRow(session: string, useClass: UseClass, w: number, seconds: number): UseRow {
-  return { session, useClass, model: 'opus', effort: 'high', w, input: w, cacheWrite: 0, cacheRead: 0, output: 0, turns: 1, calls: 1, seconds };
+  return { session, useClass, reason: 'work', model: 'opus', effort: 'high', w, input: w, cacheWrite: 0, cacheRead: 0, output: 0, turns: 1, calls: 1, seconds };
 }
 
 function task(session: string, id: string | null, w: number): TaskRow {
