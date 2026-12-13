@@ -7,6 +7,7 @@ import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { hookFilePlacesOf, skillFolderPlacesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamsFolderOf } from '../tree.ts';
+import { rawPluginDirsOf } from '../../config/parse.ts';
 import { teamGuardHook } from './hook-guard-command.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 
@@ -25,10 +26,21 @@ async function importRecordPlacesOf(runtime: CliRuntime): Promise<GuardedPlace[]
   }));
 }
 
-/** Each plugin folder the team's config loads, kept whole: its hooks run in every session. None when it did not load. */
-function pluginDirPlacesOf(guard: GuardLoad | undefined): GuardedPlace[] {
+/**
+ * The plugin folders the team's config names: the loaded ones, or for a config that does not load, those its raw JSON
+ * names (`rawPluginDirsOf`), so a broken config is no way around them. None with no config, or none that reads as JSON.
+ */
+async function pluginDirsOf(runtime: CliRuntime, guard: GuardLoad | undefined): Promise<readonly string[]> {
   const load = guard?.load;
-  return (load?.status === 'loaded' ? load.config.pluginDirs : []).map((folder) => ({
+  if (load === undefined || load.status === 'missing') {
+    return [];
+  }
+  return load.status === 'loaded' ? load.config.pluginDirs : rawPluginDirsOf((await runtime.files.read(load.path)) ?? '', runtime.userHome);
+}
+
+/** Each plugin folder the team's config names, kept whole: its hooks run in every session. */
+async function pluginDirPlacesOf(runtime: CliRuntime, guard: GuardLoad | undefined): Promise<GuardedPlace[]> {
+  return (await pluginDirsOf(runtime, guard)).map((folder) => ({
     folder,
     entries: [],
     whole: true,
@@ -79,7 +91,7 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent,
     home: runtime.userHome,
     platform: runtime.platform,
     variables: runtime.env,
-    places: [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...pluginDirPlacesOf(await guard())],
+    places: [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...(await pluginDirPlacesOf(runtime, await guard()))],
     canonical: (path) => runtime.worktrees.files.canonical(path),
   });
 }

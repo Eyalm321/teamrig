@@ -1124,7 +1124,8 @@ included: read a file there with the Read tool. A sibling whose name only starts
 open. Its writer in the reason: the owner updates it outside the sessions.
 
 It has no setting. Its kit and hook-file places read no team config, so a missing or broken config keeps them on; the
-plugin folders come from the config, so the guard opens it on each call. Like the pass-record guard it
+plugin folders come from the config, so the guard opens it on each call, and one that does not load still guards the
+folders its raw JSON names. Like the pass-record guard it
 reads only the call: a script the session writes and starts still reaches the files, as sessions and the owner share
 one account.
 
