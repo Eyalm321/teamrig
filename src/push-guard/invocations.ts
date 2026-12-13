@@ -1,7 +1,7 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { bashNativeWord, resolveDir } from './folder-paths.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
-import { LineCommands, rereadingCommands } from './held-reread.ts';
+import { LineCommands, outputRunsOn, rereadingCommands } from './held-reread.ts';
 import { assignedName, assignmentWord, isAssignment, launch, leadingAssignments, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { Location } from './location.ts';
 import { PERL_RUNNERS, perlCodeOf } from './perl-code.ts';
@@ -679,6 +679,7 @@ class GitInvocationFinder {
     // line's own shell has the user's HOME; a script it starts may be handed another (`HOME=x bash -c`).
     const commands = dialect === 'bash' ? resolveLiteralVariables(parsed, depth === 0 ? location.home : undefined) : parsed.commands;
     const rereading = dialect === 'bash' ? this.rereading(commands) : [];
+    const runsOn = rereading.length > 0 ? outputRunsOn(commands, this.lineCommands) : [];
     // Which commands the readings differ on, aligned with `commands`, and whether one of them runs git or leaves a doubt.
     // A command fed by a pipe or a passed body from one they differ on counts as split too, as what it reads differs.
     const split = splitCommands(parsed);
@@ -723,7 +724,7 @@ class GitInvocationFinder {
         // Bash reads a `#` in a subscript as text, so the words may lack a push that the parser dropped as a comment.
         this.mention(source);
       }
-      this.visitHeld(command, launched, stdin, rereading[index] ?? true, location, depth);
+      this.visitHeld(command, launched, stdin, rereading[index] ?? true, runsOn[index] ?? true, location, depth);
       if (stdin !== undefined) {
         const use = launched === undefined ? 'read' : stdinUse(command, launched);
         if (use !== 'stored') {
@@ -760,13 +761,15 @@ class GitInvocationFinder {
    * substitution bash runs there (see {@link parseHeldText}). A teamrig record command's prose is the exception where
    * bash never reads it again: teamrig stores it as text and runs none of it (see {@link recordProse}). A perl
    * one-liner's code is read as perl (see {@link perlCodeOf}): when it runs no command, a push held in it is data
-   * unless bash may read it again (#1426).
+   * unless bash may read it again or its output is piped on to a program that may run it, `outputRuns` (see
+   * {@link outputRunsOn}) (#1426).
    */
   private visitHeld(
     command: ShellCommand,
     launched: Launch | undefined,
     stdin: ShellWord | undefined,
     rereads: boolean,
+    outputRuns: boolean,
     location: Location,
     depth: number,
   ): void {
@@ -774,7 +777,7 @@ class GitInvocationFinder {
     // Output written to a file or piped on, or a `teamrig` the line defines, may be read again as shell.
     const prose = !rereads && launched?.kind === 'program' ? recordProse(launched) : undefined;
     const perl = launched?.kind === 'program' ? perlCodeOf(launched, stdin) : undefined;
-    const plainText = perl?.reading === 'none' ? perl.words : [];
+    const plainText = perl?.reading === 'none' && !outputRuns ? perl.words : [];
     const namesPush = perl !== undefined && perl.reading !== 'none' && saysPush(perl.code) ? perl.code : undefined;
     const runner = namesPush !== undefined && PERL_RUNNERS.test(namesPush);
     // A command perl code starts is not read as a git command, so one that names a push asks.
