@@ -191,7 +191,7 @@ describe('the helper is wired only for a key that can push', () => {
     for (const [what, http] of answers) {
       const scope = await githubHelperScope(ORIGIN, keys(store), http);
       assert.ok('skip' in scope, what);
-      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app/u, what);
+      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app .*; the next worktree add asks again$/u, what);
       assert.doesNotMatch(scope.skip, /acme-key/u, what);
     }
   });
