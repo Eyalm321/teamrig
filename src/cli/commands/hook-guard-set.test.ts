@@ -95,6 +95,15 @@ describe('hook guards (T5553, T5821)', () => {
     assert.equal(decisionOf(await unset.run(['hook', 'install-guard'], { stdin: write, env: ALPHA })), undefined);
   });
 
+  it('keeps refusing a write in a plugin folder while the config does not load, from the folders its raw JSON names (#3037)', async () => {
+    const kit = new CliHarness(JSON.stringify({ ...TEAM, configVersion: 'x', pluginDirs: ['~/plugins/kit', 'plugins/relative', 7] }));
+    const write = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(USER_HOME, 'plugins', 'kit', 'hooks', 'hooks.json'), content: '{}' }, cwd: APP });
+    assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { stdin: write, env: ALPHA })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'guards', 'pass-record-guard', 'install-guard', 'service-role-guard', 'secret-guard'], { stdin: write, env: ALPHA })), 'deny');
+    assert.equal(decisionOf(await set(kit, SHELL_SET, 'rm -rf ~/plugins/kit')), 'deny');
+    assert.equal(decisionOf(await alone(kit, 'install-guard', 'echo x > plugins/relative/a.md')), undefined);
+  });
+
   it('prints nothing for a call no guard has a word about, nor for input that is no hook payload', async () => {
     const kit = new CliHarness();
     assert.deepEqual(await set(kit, SHELL_SET, 'ls'), { code: EXIT.ok, stdout: [], stderr: [] });

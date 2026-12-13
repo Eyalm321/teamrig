@@ -5,7 +5,7 @@ import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CH
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ADAPTER_ID } from '../plugin-api/index.ts';
 import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, TERMINAL_HOST_LIMITS } from './limits.ts';
-import { parseConfig, UI_PATH_DROPPED } from './parse.ts';
+import { parseConfig, rawPluginDirsOf, UI_PATH_DROPPED } from './parse.ts';
 import { CONFIG_VERSION, type AccountBudget, type BudgetConfig } from './types.ts';
 import type { ConfigIssue } from './reader.ts';
 import { shortRsaPublicKey } from '../testing/short-rsa-key.ts';
@@ -2495,6 +2495,14 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, pluginDirs: '/opt/app/teamrig' }).issues), ['pluginDirs']);
     const long = `/${'p'.repeat(CONFIG_LIMITS.pluginDirs.maxLength)}`;
     assert.deepEqual(paths(parseConfig({ ...ROSTER, pluginDirs: [long] }).issues), ['pluginDirs[0]']);
+  });
+
+  it("reads a config's raw plugin folders when it does not load: absolute or ~/ strings only, ~ read from home (#3037)", () => {
+    const text = JSON.stringify({ configVersion: 'x', pluginDirs: ['/opt/app/teamrig', '~/plugins/teamrig', 'plugins/teamrig', '/opt/a\nb', 7] });
+    assert.deepEqual(rawPluginDirsOf(text, '/srv/u'), ['/opt/app/teamrig', '/srv/u/plugins/teamrig']);
+    assert.deepEqual(rawPluginDirsOf(JSON.stringify({ pluginDirs: '/opt/app/teamrig' }), '/srv/u'), []);
+    assert.deepEqual(rawPluginDirsOf('[]', '/srv/u'), []);
+    assert.deepEqual(rawPluginDirsOf('{ "pluginDirs": ["/opt/app"], not json', '/srv/u'), []);
   });
 
   it('reads whether the idle pass runs and the sessions it keeps open, refusing a mode it does not know or a session not on the team', () => {

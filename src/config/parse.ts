@@ -6,7 +6,7 @@ import { deployTargetsOf } from '../delivery/targets.ts';
 import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { isHomePath } from './home-path.ts';
+import { expandHomePath, isHomePath } from './home-path.ts';
 import { DELIVERY_NAME, isProjectName } from './project-name.ts';
 import { isReservedName, MACHINE_NAME_PATTERN, MACHINE_NAME_RULE, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from '../core/ids.ts';
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from '../core/time.ts';
@@ -429,6 +429,23 @@ function isFullPathLine(text: string): boolean {
 
 /** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
 const isAbsoluteFolder: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
+
+/**
+ * The plugin folders a config file's raw JSON names, for a config that does not load: each string item that passes
+ * the key's own check, `~/` read from `home`. The install guard keeps them guarded while the config is broken for a
+ * reason outside `pluginDirs` (an unusable `configVersion`, say), as a broken config leaves the kit places on and the
+ * host loads the folders again once it is fixed. None when the text is no JSON object.
+ */
+export function rawPluginDirsOf(text: string, home: string): string[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const list = isRecord(raw) ? raw['pluginDirs'] : undefined;
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string' && isAbsoluteFolder(item) === undefined).map((dir) => expandHomePath(dir, home)) : [];
+}
 
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
 const isAbsoluteFile: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute file path, or one from ~/, on one line');
