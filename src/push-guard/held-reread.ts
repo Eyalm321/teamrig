@@ -23,6 +23,11 @@ const BASH_KEYWORDS: ReadonlySet<string> = new Set(
 const COMPOUND_ENDS: ReadonlySet<string> = new Set(['}', 'done', 'fi', 'esac']);
 /** Programs that write what they read on stdin to a file they are handed. */
 const STDIN_WRITERS: ReadonlySet<string> = new Set(['tee', 'sponge', 'dd']);
+/**
+ * Programs that only read what a pipe hands them as text and print what they find, with no option that runs it. Not
+ * `sort` (`--compress-program`) or a pager (its input filter and shell escapes).
+ */
+const TEXT_READERS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep', 'head', 'tail', 'wc', 'cut', 'tr', 'uniq', 'nl', 'tac']);
 /** A pipe to the next command, maybe after a group's `)` or the newline that ends a heredoc's line. */
 const PIPE = /^\)*\|&?\n*$/;
 /** A descriptor copy that writes to the terminal's streams or closes one: `2>&1`, `>&2`, `>&-`. */
@@ -234,6 +239,20 @@ export function rereadingCommands(commands: readonly ShellCommand[], defined: Li
     const reads = program === undefined || !isExternal(program.program, defined) || editsInPlace(program);
     return covered || command.nesting > 0 || inArithmetic || lands[index] === true || reads;
   });
+}
+
+/**
+ * For each of `commands`, whether it pipes its output on to a later command of its pipeline that may run it: anything
+ * but an external text reader (see {@link TEXT_READERS}), so perl, ruby or php reading a script on stdin, xargs that
+ * starts one, or a shell counts, and so does a reader that hands the text on to one (#1426).
+ */
+export function outputRunsOn(commands: readonly ShellCommand[], defined: LineCommands): readonly boolean[] {
+  const launches = commands.map((command) => launch(command.words, 'bash', command.stdin));
+  const runs = (index: number): boolean => {
+    const launched = launches[index];
+    return launched?.kind !== 'program' || !isExternal(launched.program, defined) || !TEXT_READERS.has(programName(launched.program.text));
+  };
+  return commands.map((command, index) => PIPE.test(command.terminator) && pipedOnto(commands, index, runs));
 }
 
 /** True when a command after `index` in its pipeline, at the same nesting, `stores` what it is handed. */

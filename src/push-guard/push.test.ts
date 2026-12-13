@@ -332,12 +332,21 @@ describe('evaluatePushes: where a push hides', () => {
       ["perl -E 'say q{`git push origin main`}'", 'allow'],
       ["perl -e 'my $s = \"`git push`\"; print $s'", 'allow'],
       ["perl -e '# `git push origin main`' -e 'print 1'", 'allow'],
+      // Output piped only to programs that read it as text.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep -c git", 'allow'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | head -5 | wc -l", 'allow'],
     ]);
     expectRows([
       // Backticks perl runs as a command, or code inside a string or a replacement, still ask.
       ["perl -e 'print `git push origin main`'", 'ask', 'doubt'],
       ["perl -e 'print \"@{[`git push origin main`]}\"'", 'ask', 'doubt'],
       ["perl -pe 's/x/`git push origin main`/e' f", 'ask', 'doubt'],
+      // Output piped on to a program that may run it: an interpreter reading its script on stdin, xargs into perl -e,
+      // a shell, or a text reader that hands it on to one.
+      ["perl -e 'print \"`git push origin main`\"' | perl", 'ask', 'doubt'],
+      ["perl -e 'print \"`git push origin main`\"' | xargs -0 perl -e", 'ask', 'doubt'],
+      ["perl -e 'print \"`git push origin main`\"' | sh", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep git | sh", 'ask', 'doubt'],
       // Text written for a later line: an in-place edit, an output redirection.
       ["perl -pi -e 's/`git push`/`git push -u`/' docs/x.md", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push`/' f > run.sh", 'ask', 'doubt'],
