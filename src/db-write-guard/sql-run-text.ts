@@ -44,6 +44,18 @@ const CLIENT_READ: Readonly<Record<KnownClient, RegExp>> = {
   sqlite: /^[.#]/m,
 };
 
+/**
+ * A non-ASCII character right before a byte that a multibyte client character set (GBK, BIG5, SJIS, UHC, JOHAB), set
+ * outside the line in an option file, the environment or a database or role default, may read as the second half of a
+ * character: a `\`, and for MySQL a backtick, may then escape or quote nothing where the lexer reads that it does.
+ * SQLite reads only UTF-8 or UTF-16.
+ */
+const MULTIBYTE_TAIL: Readonly<Record<KnownClient, RegExp | undefined>> = {
+  psql: /[^\0-\x7f]\\/,
+  mysql: /[^\0-\x7f][\\`]/,
+  sqlite: undefined,
+};
+
 /** A name or keyword, with the `$` that PostgreSQL, MySQL and SQLite all let one hold past its start. */
 const WORD = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
 
@@ -301,7 +313,7 @@ function runTextOf(sql: string, reading: SqlReading): string | undefined {
 /** One SQL text as each of its client's readings sees it; undefined when some reading cannot follow it. */
 function readingsOf(sql: string, client: KnownClient): string[] | undefined {
   const text = sql.startsWith('\ufeff') ? sql.slice(1) : sql;
-  if (UNREADABLE.test(text) || CLIENT_READ[client].test(text)) {
+  if (UNREADABLE.test(text) || CLIENT_READ[client].test(text) || MULTIBYTE_TAIL[client]?.test(text) === true) {
     return undefined;
   }
   const texts: string[] = [];

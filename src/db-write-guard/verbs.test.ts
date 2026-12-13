@@ -395,6 +395,18 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn("\ufeffE'\\' -- ', 'DROP TABLE t'", 'psql'), ['DROP']);
   });
 
+  it('matches whole a psql or mysql text with a non-ASCII character right before a \\, or a mysql backtick (#2536)', () => {
+    // A client character set such as GBK, set outside the line, reads the last byte of \u4e2d and the \ or ` after it as one
+    // character: the string or name then ends elsewhere, and the write after the comment opener runs.
+    assert.deepEqual(sqlWritesIn("SELECT E'\u4e2d\\'x' /* '; DROP TABLE t; -- */", 'psql'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT `\u4e2d` /* `; DROP TABLE t; -- */', 'mysql'), ['DROP']);
+    // SQLite reads only UTF-8 or UTF-16, and a comment's non-ASCII text elsewhere changes nothing.
+    assert.deepEqual(sqlWritesIn('SELECT `\u4e2d` /* `; DROP TABLE t; -- */', 'sqlite'), []);
+    for (const client of CLIENTS) {
+      assert.deepEqual(sqlWritesIn('SELECT 1; -- \u4e2d\u6587 a drop', client), [], client);
+    }
+  });
+
   it("reads MySQL's -- as a comment only before a blank or a control character (#2536)", () => {
     assert.deepEqual(sqlWritesIn('SELECT 1--1; DROP TABLE t', 'mysql'), ['DROP']);
     assert.deepEqual(sqlWritesIn('SELECT 1 -- a drop\nSELECT 2 --\tan alter\nSELECT 3 --', 'mysql'), []);
