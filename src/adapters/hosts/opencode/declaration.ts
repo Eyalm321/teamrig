@@ -90,7 +90,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': PROVED_PART('the guards firing on a loaded plugin', 'the plugin loads with no trust step on Windows and Linux; the guard proof is slice 3', [proof('windows', 'pluginhook-trust'), proof('linux', 'pluginhook-trust')]),
     'plugin.install-update': LATER('The plugin store and setup hosts', 'install and setup'),
     'plugin.cli-on-path': LATER('The path launcher', 'install and setup'),
-    'budget.transcripts': LATER('The export reader', 'identity and sessions'),
+    'budget.transcripts': PART('the caller that runs the export (lands with the usage slice) and finding sessions by transcript file', 'reads a session only from session export JSON and event lines, never opencode.db; no caller runs the export yet and transcript files are not built'),
     'budget.usage': LATER('The usage meter', 'usage'),
     'budget.model-share': LATER('The usage meter', 'usage'),
     'budget.week-reading': CANNOT('OpenCode has no week or quota reading'),

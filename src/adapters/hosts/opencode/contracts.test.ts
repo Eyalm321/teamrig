@@ -6,11 +6,13 @@ import {
   PERMISSIONS_CONTRACT,
   SANDBOX_WRITER_CONTRACT,
   STEPS_CONTRACT,
+  TRANSCRIPT_CONTRACT,
   type LauncherWorld,
   type ModelsWorld,
   type PermissionModeWorld,
   type SandboxWriterWorld,
   type StepsWorld,
+  type TranscriptWorld,
 } from '../../../conformance/index.ts';
 import { describeContracts } from '../../../testing/contracts.ts';
 import { declaration } from './declaration.ts';
@@ -22,6 +24,7 @@ import { opencodePermissionsWorld } from '../../../testing/opencode-permissions-
 import { sessionLauncher } from './session-launcher.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
+import { opencodeTranscriptReader } from './transcript.ts';
 
 /**
  * The sandbox writer needs a rewritten tool input, which OpenCode's bridge does not claim until slice 3 proves it. Every
@@ -53,6 +56,32 @@ const modelsWorld: ModelsWorld = { model: 'opencode/model-one', otherModel: 'ope
 
 /** An OpenCode session id and teamrig's plugin as its own package. */
 const stepsWorld: StepsWorld = { session: 'ses_probe', plugin: 'teamrig', marketplace: 'teamrig' };
+
+/** OpenCode's event lines (`text`, `tool_use`, `step_finish`), the lines `opencodeTranscriptReader.entry()` reads. */
+const transcriptWorld: TranscriptWorld = {
+  // An event line has no prompt input; the person's prompt is read from the export's user message by parseExport.
+  prompt: (text) => JSON.stringify({ type: 'text', sessionID: 'ses_probe', timestamp: 1, part: { id: 'p1', type: 'text', text } }),
+  // One event line carries either a text or a call, never both in one reply; parseExport reads both from an assistant message.
+  reply: ({ text }) => JSON.stringify({ type: 'text', sessionID: 'ses_probe', timestamp: 2, part: { id: 'p2', type: 'text', text } }),
+  result: (call, text, failed) =>
+    JSON.stringify({
+      type: 'tool_use',
+      sessionID: 'ses_probe',
+      timestamp: 3,
+      part: {
+        type: 'tool',
+        id: call,
+        tool: 'read',
+        state: failed
+          ? { status: 'error', input: {}, error: { type: 'tool.execution', message: text } }
+          : { status: 'completed', input: {}, content: [{ type: 'text', text }] },
+      },
+    }),
+  title: (text) => JSON.stringify({ type: 'title', text }),
+  unknown: () => JSON.stringify({ type: 'mystery' }),
+  torn: () => '{"type":"text","sessionID":"ses_probe"',
+  planned: (slug) => JSON.stringify({ type: 'plan', slug }),
+};
 
 const NO_MODE = 'OpenCode hook inputs carry no permission mode: its permissions are evaluated separately';
 
@@ -111,6 +140,18 @@ const BOUND = [
     },
   }),
   bind({ contract: STEPS_CONTRACT, make: () => ({ port: hostSteps('linux'), world: stepsWorld }) }),
+  bind({
+    contract: TRANSCRIPT_CONTRACT,
+    make: () => ({ port: opencodeTranscriptReader, world: transcriptWorld }),
+    without: {
+      'transcript.typed-prompt': "an OpenCode event line carries no prompt input: the person's prompt is read from the export's user message by parseExport",
+      'transcript.helper-prompt': 'an OpenCode event line has no helper thread: a child session is a separate export with parentID on its info',
+      'transcript.reply-with-call': 'an OpenCode event line is one text or one call result, never a reply holding both: the export assistant message holds both and parseExport reads it',
+      'transcript.person-title': 'OpenCode export carries only info.title, not whether the person named the session',
+      'transcript.only-named-kinds': 'an OpenCode event line carries no prompt input to filter as an input; the export reader covers prompts',
+      'transcript.last-plan-slug': 'OpenCode files no plan under a name: its plan stays in the conversation',
+    },
+  }),
 ];
 
 describeContracts({ side: 'host', declaration, bound: BOUND });

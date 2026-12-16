@@ -7,12 +7,13 @@ import { opencodePermissions } from './permissions.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
+import { opencodeTranscriptReader } from './transcript.ts';
 import { opencodeUserHooks } from './user-hooks.ts';
 
 /**
  * The OpenCode host adapter: its hook input and replies, its tool-call shapes, its folders, the setup writer that
- * puts the generated bridge plugin beside the person's own plugins, its session launcher, steps and models. Ports of
- * later slices answer `unsupported`, so the manifest never claims what no port holds.
+ * puts the generated bridge plugin beside the person's own plugins, its session launcher, steps, models and the
+ * export reader. Ports of later slices answer `unsupported`, so the manifest never claims what no port holds.
  */
 export default defineHost({
   declaration,
@@ -22,8 +23,8 @@ export default defineHost({
     return {
       hooks: hookBridge(toolCall),
       toolCall,
-      transcripts: unsupported('OpenCode transcripts port is not built yet'),
-      transcriptFiles: unsupported('OpenCode transcript files port is not built yet'),
+      transcripts: opencodeTranscriptReader,
+      transcriptFiles: unsupported('OpenCode keeps sessions in one database; teamrig reads session export, not transcript files'),
       usage: unsupported('OpenCode usage port is not built yet'),
       statusLine: unsupported('OpenCode status line port is not built yet'),
       paths,
