@@ -1,15 +1,18 @@
 import { defineHost, unsupported } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
+import { hostModels } from './models.ts';
 import { hostPaths } from './paths.ts';
 import { opencodePermissions } from './permissions.ts';
+import { sessionLauncher } from './session-launcher.ts';
+import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
 import { opencodeUserHooks } from './user-hooks.ts';
 
 /**
- * The OpenCode host adapter: its hook input and replies, its tool-call shapes, its folders, and the setup writer that
- * puts the generated bridge plugin beside the person's own plugins. Every other port answers `unsupported` until its
- * slice lands, so the manifest never claims what no port holds.
+ * The OpenCode host adapter: its hook input and replies, its tool-call shapes, its folders, the setup writer that
+ * puts the generated bridge plugin beside the person's own plugins, its session launcher, steps and models. Ports of
+ * later slices answer `unsupported`, so the manifest never claims what no port holds.
  */
 export default defineHost({
   declaration,
@@ -28,9 +31,9 @@ export default defineHost({
       secrets: { secretFiles: () => [] },
       permissions: opencodePermissions(deps, paths),
       plugin: unsupported('OpenCode plugin store port is not built yet'),
-      launcher: unsupported('OpenCode session launcher port is not built yet'),
-      models: unsupported('OpenCode models port is not built yet'),
-      steps: unsupported('OpenCode steps port is not built yet'),
+      launcher: sessionLauncher(deps.env),
+      models: hostModels,
+      steps: hostSteps(deps.platform),
       userHooks: opencodeUserHooks(deps, paths),
       pluginSkills: unsupported('OpenCode plugin skills port is not built yet'),
       moveFiles: unsupported('OpenCode move files port is not built yet'),
