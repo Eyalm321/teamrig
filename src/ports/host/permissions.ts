@@ -3,6 +3,14 @@ import type { JsonRecord } from '../../core/guards.ts';
 /** An answer, or why the settings as they are cannot give it: a problem the core words, never rewrites past. */
 export type PermissionsAnswer<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
 
+/** An allow rule a write leaves out because a deny of the person's overlaps it, with why a person reads. */
+export interface LeftOutAllowRule {
+  /** The rule as the host words it, such as `bash(teamrig list *)`. */
+  readonly rule: string;
+  /** Why the rule is left out, naming the person's deny. */
+  readonly reason: string;
+}
+
 /** What one settings file says of the host's permission rules. */
 export interface PermissionsReading {
   /** The allow rules, none when the file has no list; a problem when its list is not one a trim may rewrite. */
@@ -203,6 +211,13 @@ export interface HostPermissions {
   readonly denyRules: HostDenyRules;
   /** The settings with this allow list in place of the one they hold, every other setting as it was. */
   writeAllow(settings: JsonRecord, allow: readonly string[]): PermissionsAnswer<JsonRecord>;
+  /**
+   * The rules among `allow` a write into these settings leaves out because a deny of the person's, earlier in load
+   * order, overlaps them, with why each is left out; none on a host whose writer keeps every rule. `automode install`
+   * and the doctor name each one with its reason. Optional, added in plugin API 2.x, so an adapter written before it
+   * still loads.
+   */
+  readonly leftOutAllowRules?: (settings: JsonRecord, allow: readonly string[]) => readonly LeftOutAllowRule[];
   /**
    * The allow rules, in the host's wording, that approve a shell line starting with these words, whatever arguments
    * follow, in every shell tool the host has: how teamrig words the rules it syncs for its own commands.

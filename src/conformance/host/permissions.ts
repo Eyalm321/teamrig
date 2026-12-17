@@ -222,6 +222,26 @@ const CASES: readonly PermissionsCase[] = [
     },
   },
   {
+    id: 'permissions.left-out-allow-rules',
+    title: 'names a rule an earlier overlapping deny would leave out, and names none when nothing overlaps',
+    features: ['permissions.allow-sync'],
+    run: ({ port, world }) => {
+      const leftOut = port.leftOutAllowRules;
+      if (leftOut === undefined) {
+        return;
+      }
+      const denied = port.denyLines('linux', '/people/sam')[0];
+      assert.ok(denied !== undefined, 'the host has no deny line to check');
+      const named = leftOut(world.settings({ deny: [denied] }), [denied]);
+      assert.ok(
+        named.some((one) => one.rule === denied && one.reason.trim() !== ''),
+        'a rule an earlier overlapping deny would leave out is not named',
+      );
+      const clear = leftOut(world.settings(FIRST), port.prefixAllowRules('kit list'));
+      assert.deepEqual(clear, [], 'a rule nothing denies was named as left out');
+    },
+  },
+  {
     id: 'permissions.words-prefix-allow',
     title: 'words its own allow rules for a command prefix, a different set for each prefix, and reads them back once written',
     features: ['permissions.allow-sync'],
