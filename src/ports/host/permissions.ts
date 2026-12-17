@@ -153,6 +153,12 @@ export interface HostDenyRules {
   /** What the person does to add these lines to `file`, with the lines as they paste them, in one line of text. */
   howToAdd(file: string, lines: readonly string[]): string;
   /**
+   * For a host where a later rule overrides an earlier deny (the last matching rule wins): the deny lines that still
+   * hold, read from every placed file's text in load order. Doctor's missing-line check reads this result instead of
+   * joining each file's `read` when the host provides it; hosts where a deny always beats an allow leave it out.
+   */
+  readonly effective?: (texts: readonly { readonly place: HostRulesPlace; readonly text: string }[]) => PermissionsAnswer<readonly string[]>;
+  /**
    * The rules in one file's text that stop or ask before a shell line starting with `program`, in file order, none
    * when no rule reaches it; a problem, never quoting the text, when the host could not read it. Present on a host
    * whose such rules sit in any file `places` names, not only in its rules document, so the core reads every one of
