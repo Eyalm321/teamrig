@@ -102,13 +102,16 @@ describe('the OpenCode bridge plugin', () => {
     }
   });
 
-  it('adds teamrig once to the plugins list, keeping every other entry in order', () => {
+  it('adds teamrig once to the plugins list, keeps every other entry in order', () => {
     const first = mergePluginList({ plugins: ['./plugins/other'] });
     assert.deepEqual(first.file?.['plugins'], ['./plugins/other', './plugins/teamrig']);
     assert.equal(first.inserted, 1);
     const second = mergePluginList({ plugins: ['./plugins/other', './plugins/teamrig'] });
     assert.equal(second.file, undefined);
     assert.equal(second.unchanged, 1);
+    const kept = mergePluginList({ plugins: ['./plugins/teamrig', './plugins/other'] });
+    assert.equal(kept.file, undefined);
+    assert.equal(kept.unchanged, 1);
   });
 
   it('refuses a plugins setting that is not a list', () => {

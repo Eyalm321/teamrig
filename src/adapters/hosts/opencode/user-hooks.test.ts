@@ -23,7 +23,7 @@ const SOURCE = {
 describe("the person's OpenCode setup", () => {
   const port = opencodeUserHooks(hostDeps({ platform: 'linux' }), hostPaths({}, 'linux'));
 
-  it('adds teamrig to opencode.json once, keeping the person\'s other plugins in order', () => {
+  it('adds teamrig to opencode.json once, keeping the person\'s plugin order', () => {
     assert.equal(port.file(HOME), '/srv/ada/.config/opencode/opencode.json');
     const first = port.merge({ plugins: ['./plugins/other'] }, SOURCE, ROOT, undefined, NODE);
     assert.equal(first.ok, true);
@@ -32,6 +32,10 @@ describe("the person's OpenCode setup", () => {
     const second = port.merge(first.ok ? (first.value.file ?? {}) : {}, SOURCE, ROOT, undefined, NODE);
     assert.equal(second.ok ? second.value.file : 'not undefined', undefined);
     assert.equal(second.ok ? second.value.counts.unchanged : undefined, 1);
+    const kept = port.merge({ plugins: ['./plugins/teamrig', './plugins/other'] }, SOURCE, ROOT, undefined, NODE);
+    assert.equal(kept.ok, true);
+    assert.equal(kept.ok ? kept.value.file : 'not undefined', undefined);
+    assert.equal('latePluginWarnings' in port, false);
   });
 
   it('refuses a merge that does not say which node runs teamrig, and a hooks file with no route', () => {
