@@ -52,7 +52,7 @@ export const declaration: HostDeclaration = {
     'hooks.prompt-secret': PROVED_PART('a readable refusal; a secret is redacted, never refused', 'the prompt hook replaces the text; a throw is HTTP 500 and the prompt is not admitted', [proof('windows', 'hooksprompt-secret')]),
     'hooks.tool-failure': PART('a live error-text proof', 'tool.execute.after carries status and error.message'),
     'hooks.sandbox-writer': PART('a sandbox route; OpenCode documents no sandbox', 'there is no sandbox to escape, but the row waits for a live proof'),
-    'permissions.deny-lines': LATER('The permissions writer and its doctor', 'guards'),
+    'permissions.deny-lines': PART('a live proof of the deny-line doctor on OpenCode 2.5.1', 'the doctor reads the legacy permission object and the v2 permissions list, counts a v2-only deny as missing, reports a deny a later rule overrides, and includes OPENCODE_CONFIG in its effective places; OPENCODE_CONFIG_CONTENT is a known gap it does not read; teamrig never writes deny lines'),
     'permissions.allow-sync': LATER('The allow sync', 'guards'),
     'permissions.auto-mode-routes': CANNOT("OpenCode's --auto approves every permission not denied; teamrig's launcher never passes it"),
     'sessions.open': LATER('The launcher', 'identity and sessions'),

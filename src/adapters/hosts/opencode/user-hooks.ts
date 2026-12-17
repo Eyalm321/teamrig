@@ -9,6 +9,7 @@ import {
   type UserHooksAnswer,
 } from '../../../plugin-api/index.ts';
 import { writtenLoadStamp } from './load-stamp.ts';
+import { CODE_MODE_DENY_NOTICE } from './permissions.ts';
 import { bridgePluginFile, mergePluginList, PLUGIN_DIR } from './plugin-writer.ts';
 import { buildRouting, type Routing } from './routing.ts';
 
@@ -91,6 +92,7 @@ export function opencodeUserHooks(deps: HostDeps, paths: HostPaths): HostUserHoo
     },
     afterWrite: [
       "restart OpenCode, or run /reload-plugins in it, to load teamrig's plugin; a session already open is not guarded until it restarts",
+      `teamrig's guards need OpenCode's Code Mode \`execute\` tool denied in your opencode.json's permission object (\`"execute": "deny"\`), which teamrig never writes for you. ${CODE_MODE_DENY_NOTICE}`,
     ],
     configLines: [plugin, stamp],
   };
