@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecord } from '../../../plugin-api/index.ts';
-import { startHarness, type Harness } from './testing/bridge-harness.ts';
+import { BRIDGE_SOURCE_FIXTURE, command, startHarness, type Harness } from './testing/bridge-harness.ts';
 
 function promptText(event: Record<string, unknown>): string | undefined {
   const prompt = event['prompt'];
@@ -139,6 +139,82 @@ describe('the generated OpenCode plugin', () => {
       await harness.run('execute.after', TOOL_AFTER('bash', true));
       assert.ok(harness.calls().map((call) => call.argv.join(' ')).some((line) => line.includes('missing-cli')));
     });
+  });
+
+  it('bridges permission.evaluate only for ask, allowing an allow verdict and refusing a deny or failure', async () => {
+    await withHarness(async (harness) => {
+      const allowed: Record<string, unknown> = { sessionID: 's1', action: 'bash', resources: ['ls'], effect: 'allow' };
+      await harness.run('permission.evaluate', allowed);
+      assert.equal(harness.calls().length, 0);
+      assert.equal(allowed['effect'], 'allow');
+
+      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'allow' } } });
+      const route: Record<string, unknown> = { sessionID: 's1', action: 'bash', resources: ['git push'], effect: 'ask' };
+      await harness.run('permission.evaluate', route);
+      assert.equal(route['effect'], 'allow');
+      assert.ok(harness.calls().some((call) => call.argv.includes('prompt-refuse')));
+
+      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'deny', reason: 'no push' } } });
+      const denied: Record<string, unknown> = { sessionID: 's1', action: 'bash', resources: ['git push'], effect: 'ask' };
+      await harness.run('permission.evaluate', denied);
+      assert.equal(denied['effect'], 'deny');
+      assert.equal(denied['message'], 'no push');
+
+      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'weird' } } });
+      const unknown: Record<string, unknown> = { sessionID: 's1', action: 'read', resources: ['/a'], effect: 'ask' };
+      await harness.run('permission.evaluate', unknown);
+      assert.equal(unknown['effect'], 'deny');
+      assert.match(String(unknown['message']), /does not know/u);
+
+      harness.mode({ kind: 'exit', code: 2 });
+      const failed: Record<string, unknown> = { sessionID: 's1', action: 'read', resources: ['/a'], effect: 'ask' };
+      await harness.run('permission.evaluate', failed);
+      assert.equal(failed['effect'], 'deny');
+      assert.match(String(failed['message']), /did not answer/u);
+
+      const noSession: Record<string, unknown> = { action: 'read', resources: ['/a'], effect: 'ask' };
+      await harness.run('permission.evaluate', noSession);
+      assert.equal(noSession['effect'], 'deny');
+      assert.match(String(noSession['message']), /which session/u);
+    });
+  });
+
+  it('mutates the event input of execute.before when a guard rewrites the call', async () => {
+    await withHarness(async (harness) => {
+      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'rewrite', input: { command: 'safe' } } } });
+      const event = TOOL_BEFORE('bash', { command: 'unsafe' });
+      await harness.run('execute.before', event);
+      assert.deepEqual(event['input'], { command: 'safe' });
+    });
+  });
+
+  it('maps an unknown tool and opencode_something to mcp__ so output redaction runs, and keeps built-ins out of it', async () => {
+    const fixture = BRIDGE_SOURCE_FIXTURE;
+    const hooks = isRecord(fixture['hooks']) ? fixture['hooks'] : {};
+    const source = {
+      hooks: {
+        ...hooks,
+        PostToolUse: [
+          { matcher: 'mcp__.*', hooks: [command('main.js', 'hook', 'after', 'mcp-redact')] },
+          { hooks: [command('main.js', 'hook', 'tool-end')] },
+        ],
+      },
+    };
+    await withHarness(async (harness) => {
+      harness.mode({ kind: 'reply', reply: { context: 'ok' } });
+      for (const tool of ['atlassian_search', 'unknown_tool', 'opencode_something']) {
+        const before = harness.calls().length;
+        await harness.run('execute.after', TOOL_AFTER(tool));
+        assert.ok(harness.calls().slice(before).some((call) => call.argv.includes('mcp-redact')), tool);
+      }
+      for (const tool of ['classify', 'opencode_session_rename', 'opencode_worktree_list']) {
+        const before = harness.calls().length;
+        await harness.run('execute.after', TOOL_AFTER(tool));
+        const calls = harness.calls().slice(before);
+        assert.ok(calls.length > 0, tool);
+        assert.ok(calls.every((call) => !call.argv.includes('mcp-redact')), tool);
+      }
+    }, { source });
   });
 
   it('holds the idle limit per turn and resets it at the next prompt', async () => {

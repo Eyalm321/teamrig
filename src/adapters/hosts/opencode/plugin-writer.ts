@@ -248,7 +248,24 @@ function claudeToolOf(tool) {
     case "todowrite": return "TodoWrite"
     case "todoread": return "TodoRead"
     case "execute": return "Execute"
-    default: return "mcp__" + tool
+    case "skill": return "Skill"
+    case "generate_image": return "GenerateImage"
+    case "generate_video": return "GenerateVideo"
+    case "classify": return "Classify"
+    case "automation_create": return "AutomationCreate"
+    case "search": return "Search"
+    case "opencode_list_mcp_events": return "OpenCode.list_mcp_events"
+    case "opencode_list_mcp_resources": return "OpenCode.list_mcp_resources"
+    case "opencode_models": return "OpenCode.models"
+    case "opencode_read_mcp_resource": return "OpenCode.read_mcp_resource"
+    case "opencode_session_interrupt": return "OpenCode.session_interrupt"
+    case "opencode_session_move": return "OpenCode.session_move"
+    case "opencode_session_rename": return "OpenCode.session_rename"
+    case "opencode_worktree_create": return "OpenCode.worktree_create"
+    case "opencode_worktree_list": return "OpenCode.worktree_list"
+    case "opencode_worktree_remove": return "OpenCode.worktree_remove"
+    default:
+      return "mcp__" + tool
   }
 }
 
@@ -361,7 +378,45 @@ export default {
       if (failures.length > 0) throw new Error(GUARD_NOT_ANSWERED + " " + failures[0])
       const combined = combine(replies)
       if (combined.verdict !== undefined) throw new Error(combined.verdict.reason)
-      if (combined.rewrite !== undefined && combined.rewrite.input !== undefined) return { input: combined.rewrite.input }
+      if (combined.rewrite !== undefined && combined.rewrite.input !== undefined) {
+        e.input = combined.rewrite.input
+        return { input: e.input }
+      }
+    })
+
+    await ctx.permission.hook("evaluate", async (e) => {
+      if (e?.effect !== "ask") return
+      const refuse = (message) => {
+        e.effect = "deny"
+        e.message = message
+      }
+      const id = typeof e?.sessionID === "string" ? e.sessionID.trim() : ""
+      if (id === "") {
+        refuse(SESSION_UNKNOWN)
+        return
+      }
+      const known = stateOf(id)
+      const commands = ROUTING.permission
+      if (commands.length === 0) {
+        refuse(GUARD_NOT_ANSWERED)
+        return
+      }
+      const { replies, failures } = await runAll(commands, "permission-prompt", payloadOf("permission.evaluate", e, known, known.parent), known.dir)
+      if (failures.length > 0) {
+        miss("permission.evaluate", id, failures[0])
+        refuse(GUARD_NOT_ANSWERED + " " + failures[0])
+        return
+      }
+      const combined = combine(replies)
+      if (combined.verdict !== undefined) {
+        refuse(combined.verdict.reason || UNKNOWN_VERDICT)
+        return
+      }
+      if (replies.some((reply) => reply?.verdict?.kind === "allow")) {
+        e.effect = "allow"
+        return
+      }
+      refuse(UNKNOWN_VERDICT)
     })
 
     await ctx.tool.hook("execute.after", async (e) => {

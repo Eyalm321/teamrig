@@ -41,9 +41,9 @@ describe("the person's OpenCode setup", () => {
 
   it('writes the bridge plugin with the routing table and the load stamp beside the plugins folder', () => {
     const [plugin, stamp] = port.configLines;
+    port.merge({}, SOURCE, ROOT, undefined, NODE);
     assert.equal(plugin?.file(HOME), '/srv/ada/.config/opencode/plugins/teamrig/index.ts');
     assert.equal(stamp?.file(HOME), '/srv/ada/.config/opencode/plugins/teamrig/load-stamp.json');
-    port.merge({}, SOURCE, ROOT, undefined, NODE);
     const source = plugin?.merge('');
     assert.equal(source?.ok, true);
     assert.ok(source?.ok && source.text?.includes('const NODE = "/usr/bin/node"'));
@@ -70,18 +70,38 @@ describe("the person's OpenCode setup", () => {
   it('refuses to take another plugin\'s folder', () => {
     const [plugin] = port.configLines;
     port.merge({}, SOURCE, ROOT, undefined, NODE);
+    plugin?.file(HOME);
     const refused = plugin?.merge('// someone else wrote this plugin');
     assert.equal(refused?.ok, false);
   });
 
-  it('refuses a plugin file before setup names its folder, the stamp before it names node, and a bad plugins setting', () => {
+  it('requires the setup plan and the config line\'s file before merging, and clears a stale plan on a failed setup', () => {
     const fresh = opencodeUserHooks(hostDeps({ platform: 'linux' }), hostPaths({}, 'linux'));
     const [plugin, stamp] = fresh.configLines;
     assert.equal(plugin?.merge('')?.ok, false);
     assert.equal(stamp?.merge('')?.ok, false);
-    const bad = fresh.merge({ plugins: './plugins/teamrig' }, SOURCE, ROOT, undefined, NODE);
-    assert.equal(bad.ok, false);
     fresh.merge({}, SOURCE, ROOT, undefined, NODE);
     assert.equal(plugin?.merge('')?.ok, false);
+    plugin?.file(HOME);
+    assert.equal(stamp?.merge('')?.ok, true);
+    const bad = fresh.merge({ plugins: './plugins/teamrig' }, SOURCE, ROOT, undefined, NODE);
+    assert.equal(bad.ok, false);
+    plugin?.file(HOME);
+    assert.equal(plugin?.merge('')?.ok, false);
+    assert.equal(stamp?.merge('')?.ok, false);
+  });
+
+  it('writes a bridge that reads no OpenCode config file and carries no MCP server names', () => {
+    const fresh = opencodeUserHooks(hostDeps({ platform: 'linux' }), hostPaths({}, 'linux'));
+    const [plugin] = fresh.configLines;
+    const answer = fresh.merge({ mcp: { atlassian: { type: 'remote' } }, mcpBad: 1 }, SOURCE, ROOT, undefined, NODE);
+    assert.equal(answer.ok, true);
+    plugin?.file(HOME);
+    const source = plugin?.merge('');
+    assert.ok(source?.ok && source.text !== undefined);
+    assert.equal(source.text.includes('readMcpServers'), false);
+    assert.equal(source.text.includes('parseConfig'), false);
+    assert.equal(source.text.includes('mcpServers'), false);
+    assert.equal(source.text.includes('CONFIG_ROOT'), false);
   });
 });
