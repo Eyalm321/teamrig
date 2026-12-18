@@ -1,12 +1,11 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
-import { isRecord } from '../core/guards.ts';
 import type { Clock, Mutex } from '../core/lock.ts';
 import type { ChatCapsConfig, ChatConfig } from '../config/types.ts';
 import type { ChatPort, ChatSend } from '../plugin-api/chat.ts';
 import type { NoticeKind } from './kind.ts';
 import { buildNotice, type BuildDeps, type NoticeInput } from './notice.ts';
-import { EMPTY_OUTBOX, MAX_RETRIES, planOutbox, takeDue, type Delivery, type OutboxState } from './outbox.ts';
+import { EMPTY_OUTBOX, isOutboxState, MAX_RETRIES, planOutbox, takeDue, type Delivery, type OutboxState } from './outbox.ts';
 import { unsafeShape } from './redact.ts';
 import { appendNoticeRows, readNoticeRows, type NoticeRow } from './table.ts';
 
@@ -79,7 +78,11 @@ function outboxPath(dir: string): string {
   return join(dir, 'outbox.json');
 }
 
-/** The outbox as written, or an empty one numbered past every notice of the table when it is missing or unreadable. */
+/**
+ * The outbox as written, or an empty one numbered past every notice of the table when it is missing or unreadable.
+ * An unreadable one loses the notices and deliveries it held, so the lead is told; every caller writes the outbox back
+ * under the same lock, so the line goes once.
+ */
 async function readOutbox(deps: ChatNoticeDeps): Promise<OutboxState> {
   const text = await deps.files.read(outboxPath(deps.dir));
   let parsed: unknown;
@@ -88,8 +91,11 @@ async function readOutbox(deps: ChatNoticeDeps): Promise<OutboxState> {
   } catch {
     parsed = undefined;
   }
-  if (isRecord(parsed) && parsed['v'] === 1 && typeof parsed['nextId'] === 'number' && Array.isArray(parsed['pending']) && Array.isArray(parsed['deliveries']) && Array.isArray(parsed['made'])) {
-    return parsed as unknown as OutboxState;
+  if (isOutboxState(parsed)) {
+    return parsed;
+  }
+  if (text !== undefined) {
+    await deps.tellLead('chat outbox could not be read, so its waiting notices and deliveries were lost; new notices number on past the notice table');
   }
   const rows = await readNoticeRows(deps.files, deps.dir);
   const highest = rows.reduce((top, row) => Math.max(top, Number(row.notice.slice(1)) || 0), 0);

@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
-import { isRecord } from '../core/guards.ts';
+import { isRecord, isStringArray } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
-import type { NoticeKind } from './kind.ts';
+import { isNoticeKind, type NoticeKind } from './kind.ts';
 
 /**
  * The notice table (#2473 slice 1): one row for each message a chat connector took, ids only from its first version,
@@ -53,7 +53,9 @@ export async function appendNoticeRows(files: Files, dir: string, rows: readonly
   const existing = (await files.read(path)) ?? '';
   const firstLine = existing.split('\n').find((line) => line.trim() !== '');
   const oldest = firstLine === undefined ? undefined : atOf(firstLine);
-  if (oldest !== undefined && oldest < now - (NOTICE_TABLE_KEEP_DAYS + SLACK_DAYS) * DAY_MS) {
+  // A first line that does not parse (a torn write) is due too: the rewrite drops it, so the keep runs again.
+  const due = firstLine !== undefined && (oldest === undefined || oldest < now - (NOTICE_TABLE_KEEP_DAYS + SLACK_DAYS) * DAY_MS);
+  if (due) {
     const cutoff = now - NOTICE_TABLE_KEEP_DAYS * DAY_MS;
     const kept = existing.split('\n').filter((line) => {
       const at = line.trim() === '' ? undefined : atOf(line);
@@ -71,6 +73,24 @@ export async function readNoticeRows(files: Files, dir: string): Promise<NoticeR
   return text
     .split('\n')
     .map((line) => (line.trim() === '' ? undefined : parseObject(line.trim())))
-    .filter((record): record is NonNullable<typeof record> => isRecord(record) && typeof record['notice'] === 'string' && typeof record['session'] === 'string')
-    .map((record) => record as unknown as NoticeRow);
+    .flatMap((record) => (isNoticeRow(record) ? [record] : []));
+}
+
+/** True when `value` is a whole table row. */
+export function isNoticeRow(value: unknown): value is NoticeRow {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const kind = value['kind'];
+  return (
+    typeof value['at'] === 'string' &&
+    typeof value['session'] === 'string' &&
+    typeof value['team'] === 'string' &&
+    typeof value['notice'] === 'string' &&
+    typeof kind === 'string' &&
+    isNoticeKind(kind) &&
+    (value['task'] === undefined || typeof value['task'] === 'string') &&
+    typeof value['connector'] === 'string' &&
+    isStringArray(value['messages'])
+  );
 }

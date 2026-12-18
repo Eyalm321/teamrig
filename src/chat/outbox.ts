@@ -1,7 +1,8 @@
 import type { ChatCapsConfig } from '../config/types.ts';
-import type { ChatBody } from '../plugin-api/chat.ts';
-import { NOTICE_KIND_SPECS } from './kind.ts';
-import { digestBody, singleBody, type BuildDeps, type BuiltNotice } from './notice.ts';
+import { isNonNegativeInteger, isRecord, isStringArray } from '../core/guards.ts';
+import type { ChatBody, ChatMark } from '../plugin-api/chat.ts';
+import { isNoticeKind, NOTICE_KIND_SPECS, type NoticeKind } from './kind.ts';
+import { digestBody, singleBody, type BuildDeps, type BuiltNotice, type Segment } from './notice.ts';
 
 /**
  * The outbox's rules (#2473 rule 7), with no I/O: what waits, what goes now and what the caps hold. An urgent notice
@@ -14,7 +15,10 @@ import { digestBody, singleBody, type BuildDeps, type BuiltNotice } from './noti
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
-/** How many times a connector's retry-after is waited out for one message before it is reported as failed. */
+/**
+ * How many tries one message gets while its connector answers retry-after: the first `MAX_RETRIES - 1` answers are
+ * waited out, and the message is reported as failed when the last try is still asked to wait.
+ */
 export const MAX_RETRIES = 3;
 /**
  * The longest digest text, in UTF-16 code units: one app message's worth (Telegram's limit is 4,096), so the caps,
@@ -65,6 +69,96 @@ export interface OutboxState {
 }
 
 export const EMPTY_OUTBOX: OutboxState = { v: 1, nextId: 1, pending: [], deliveries: [], made: [], lastDigest: {}, held: {} };
+
+const MARK_KINDS: readonly string[] = ['bold', 'code', 'link', 'list'] satisfies readonly ChatMark['kind'][];
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
+
+function isKind(value: unknown): value is NoticeKind {
+  return typeof value === 'string' && isNoticeKind(value);
+}
+
+function isNumberRecord(value: unknown): value is Readonly<Record<string, number>> {
+  return isRecord(value) && Object.values(value).every((each) => typeof each === 'number');
+}
+
+function isSegment(value: unknown): value is Segment {
+  if (!isRecord(value) || typeof value['text'] !== 'string') {
+    return false;
+  }
+  const mark = value['mark'];
+  return mark === undefined || (isRecord(mark) && typeof mark['kind'] === 'string' && MARK_KINDS.includes(mark['kind']) && isOptionalString(mark['target']));
+}
+
+function isBuiltNotice(value: unknown): value is BuiltNotice {
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value['id']) &&
+    isKind(value['kind']) &&
+    typeof value['team'] === 'string' &&
+    typeof value['session'] === 'string' &&
+    isOptionalString(value['task']) &&
+    typeof value['at'] === 'number' &&
+    Array.isArray(value['line']) &&
+    value['line'].every(isSegment)
+  );
+}
+
+function isPendingNotice(value: unknown): value is PendingNotice {
+  return isRecord(value) && isBuiltNotice(value['notice']) && typeof value['sessionId'] === 'string' && isStringArray(value['connectors']);
+}
+
+function isChatMark(value: unknown): value is ChatMark {
+  return isRecord(value) && typeof value['kind'] === 'string' && MARK_KINDS.includes(value['kind']) && isNonNegativeInteger(value['start']) && isNonNegativeInteger(value['end']) && isOptionalString(value['target']);
+}
+
+function isChatBody(value: unknown): value is ChatBody {
+  return isRecord(value) && typeof value['text'] === 'string' && Array.isArray(value['marks']) && value['marks'].every(isChatMark);
+}
+
+function isNoticeRef(value: unknown): value is NoticeRef {
+  return isRecord(value) && isNonNegativeInteger(value['id']) && isKind(value['kind']) && typeof value['team'] === 'string' && typeof value['sessionId'] === 'string' && isOptionalString(value['task']);
+}
+
+function isDelivery(value: unknown): value is Delivery {
+  return (
+    isRecord(value) &&
+    typeof value['connector'] === 'string' &&
+    typeof value['sender'] === 'string' &&
+    isChatBody(value['body']) &&
+    Array.isArray(value['notices']) &&
+    value['notices'].every(isNoticeRef) &&
+    isNonNegativeInteger(value['tries']) &&
+    typeof value['notBefore'] === 'number' &&
+    (value['plain'] === undefined || typeof value['plain'] === 'boolean')
+  );
+}
+
+function isMade(value: unknown): value is OutboxState['made'][number] {
+  return isRecord(value) && typeof value['at'] === 'number' && typeof value['sender'] === 'string';
+}
+
+/**
+ * True when `value` is a whole outbox, every item read: one item that is not a notice, a delivery or a made mark makes
+ * the outbox unreadable here, rather than throwing in `planOutbox` on every flush after it.
+ */
+export function isOutboxState(value: unknown): value is OutboxState {
+  return (
+    isRecord(value) &&
+    value['v'] === 1 &&
+    isNonNegativeInteger(value['nextId']) &&
+    Array.isArray(value['pending']) &&
+    value['pending'].every(isPendingNotice) &&
+    Array.isArray(value['deliveries']) &&
+    value['deliveries'].every(isDelivery) &&
+    Array.isArray(value['made']) &&
+    value['made'].every(isMade) &&
+    isNumberRecord(value['lastDigest']) &&
+    isNumberRecord(value['held'])
+  );
+}
 
 /** The key a notice's sender is counted by: its team and session. */
 export function senderOf(notice: Pick<BuiltNotice, 'team' | 'session'>): string {

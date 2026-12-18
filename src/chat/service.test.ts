@@ -10,7 +10,7 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { NoticeKind } from './kind.ts';
 import type { NoticeInput } from './notice.ts';
-import { MAX_DIGEST_TEXT } from './outbox.ts';
+import { isOutboxState, MAX_DIGEST_TEXT, type OutboxState } from './outbox.ts';
 import { ChatNotices, connectorsFor, senderOfSession, type ChatNoticeDeps, type NoticeSender } from './service.ts';
 import { startChats } from './start.ts';
 import { NOTICE_TABLE_KEEP_DAYS, noticeTablePath, readNoticeRows } from './table.ts';
@@ -46,6 +46,12 @@ function world(over: { notices?: ChatConfig['notices']; caps?: Partial<ChatCapsC
   };
   const chat = (id = 'phone'): FakeChat => chats[id] ?? assert.fail(id);
   return { clock, files, chat, told, deps, service: new ChatNotices(deps) };
+}
+
+async function outboxOf(files: MemoryFiles): Promise<OutboxState> {
+  const parsed: unknown = JSON.parse((await files.read(`${DIR}/outbox.json`)) ?? '{}');
+  assert.ok(isOutboxState(parsed), 'the outbox reads whole');
+  return parsed;
 }
 
 function notice(kind: NoticeKind, fields: NoticeInput['fields'] = {}, session = 'lead'): NoticeInput {
@@ -125,7 +131,7 @@ describe('caps and digests (#2473 rule 7)', () => {
       await service.raise(LEAD, BLOCKER);
     }
     assert.equal(chat().sent.length, 2);
-    const outbox = JSON.parse((await files.read(`${DIR}/outbox.json`)) ?? '{}') as { held: Record<string, number>; pending: unknown[] };
+    const outbox = await outboxOf(files);
     assert.deepEqual(outbox.held, { 'shop/lead': 2 });
     assert.equal(outbox.pending.length, 2, 'held, never dropped');
     clock.advance(60 * MINUTE + 1);
@@ -145,7 +151,7 @@ describe('caps and digests (#2473 rule 7)', () => {
       clock.advance(10 * MINUTE);
       await service.flush();
       windows += 1;
-      const outbox = JSON.parse((await files.read(`${DIR}/outbox.json`)) ?? '{}') as { held: Record<string, number>; pending: unknown[] };
+      const outbox = await outboxOf(files);
       assert.equal(outbox.held['shop/lead'] ?? 0, outbox.pending.length, 'every notice left is held and counted');
       if (outbox.pending.length === 0) {
         break;
@@ -268,13 +274,42 @@ describe('the notice table (#2473)', () => {
   });
 
   it('drops rows past 30 days once the oldest is past its slack, and numbers on past the table when the outbox is lost', async () => {
-    const { service, files, clock } = world();
+    const { service, files, clock, told } = world();
     await service.raise(LEAD, BLOCKER);
     clock.advance((NOTICE_TABLE_KEEP_DAYS + 2) * 24 * 60 * MINUTE);
     await files.write(`${DIR}/outbox.json`, 'not json');
     await service.raise(LEAD, BLOCKER);
     const rows = await readNoticeRows(files, DIR);
     assert.deepEqual(rows.map((row) => row.notice), ['N2']);
+    assert.equal(told.filter((line) => line.startsWith('chat outbox could not be read')).length, 1, 'the lead hears of the lost outbox once');
+  });
+
+  it('reads an outbox with one item that is no notice as lost, and keeps sending', async () => {
+    const { service, chat, files, told } = world({ caps: { perSenderPerHour: 1, treePerHour: 1 } });
+    await service.raise(LEAD, BLOCKER);
+    await service.raise(LEAD, BLOCKER);
+    const outbox = await outboxOf(files);
+    const [held] = outbox.pending;
+    assert.ok(held !== undefined, 'one notice is held');
+    const bad = { ...outbox, pending: [{ ...held, notice: { ...held.notice, kind: 'gossip' } }] };
+    await files.write(`${DIR}/outbox.json`, JSON.stringify(bad));
+    await service.flush();
+    await service.raise(LEAD, BLOCKER);
+    assert.equal(told.filter((line) => line.startsWith('chat outbox could not be read')).length, 1);
+    assert.ok(isOutboxState(JSON.parse((await files.read(`${DIR}/outbox.json`)) ?? '')), 'written back whole');
+    assert.ok(chat().sent.length >= 1);
+  });
+
+  it('prunes the table again when its first line is torn', async () => {
+    const { service, files, clock } = world();
+    await service.raise(LEAD, BLOCKER);
+    const table = (await files.read(noticeTablePath(DIR))) ?? '';
+    await files.write(noticeTablePath(DIR), `{"at":"2026-11-30T2\n${table}`);
+    clock.advance((NOTICE_TABLE_KEEP_DAYS + 2) * 24 * 60 * MINUTE);
+    await service.raise(LEAD, BLOCKER);
+    const rows = await readNoticeRows(files, DIR);
+    assert.deepEqual(rows.map((row) => row.notice), ['N2']);
+    assert.ok(!((await files.read(noticeTablePath(DIR))) ?? '').includes('2026-11-30T2\n'), 'the torn line is gone');
   });
 });
 
