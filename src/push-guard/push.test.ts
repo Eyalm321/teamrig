@@ -335,6 +335,8 @@ describe('evaluatePushes: where a push hides', () => {
       // Output piped only to programs that read it as text.
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep -c git", 'allow'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | head -5 | wc -l", 'allow'],
+      // Text readers in a brace group, and nothing after it that runs the text.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | wc -l", 'allow'],
     ]);
     expectRows([
       // Backticks perl runs as a command, or code inside a string or a replacement, still ask.
@@ -347,6 +349,12 @@ describe('evaluatePushes: where a push hides', () => {
       ["perl -e 'print \"`git push origin main`\"' | xargs -0 perl -e", 'ask', 'doubt'],
       ["perl -e 'print \"`git push origin main`\"' | sh", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep git | sh", 'ask', 'doubt'],
+      // Text readers in a brace group hand the text on to what follows the group's `}`.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; head -1; } | sh", 'ask', 'doubt'],
+      // A reader named by a path is not taken as the plain reader: it may be any program.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | ./grep git", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | /x/grep git", 'ask', 'doubt'],
       // Text written for a later line: an in-place edit, an output redirection.
       ["perl -pi -e 's/`git push`/`git push -u`/' docs/x.md", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push`/' f > run.sh", 'ask', 'doubt'],

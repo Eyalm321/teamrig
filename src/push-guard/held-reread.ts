@@ -243,21 +243,29 @@ export function rereadingCommands(commands: readonly ShellCommand[], defined: Li
 
 /**
  * For each of `commands`, whether it pipes its output on to a later command of its pipeline that may run it: anything
- * but an external text reader (see {@link TEXT_READERS}), so perl, ruby or php reading a script on stdin, xargs that
- * starts one, or a shell counts, and so does a reader that hands the text on to one (#1426).
+ * but an external text reader named bare (see {@link TEXT_READERS}), so perl, ruby or php reading a script on stdin,
+ * xargs that starts one, a shell or a reader named by a path counts, and so does a reader that hands the text on to
+ * one, through a `{ }` group too (#1426).
  */
 export function outputRunsOn(commands: readonly ShellCommand[], defined: LineCommands): readonly boolean[] {
   const launches = commands.map((command) => launch(command.words, 'bash', command.stdin));
   const runs = (index: number): boolean => {
     const launched = launches[index];
-    return launched?.kind !== 'program' || !isExternal(launched.program, defined) || !TEXT_READERS.has(programName(launched.program.text));
+    // Only a reader named bare is the plain one: `./grep` or `/x/grep` may be any program.
+    const bare = launched?.kind === 'program' && !/[\\/]/.test(launched.program.text);
+    return launched?.kind !== 'program' || !isExternal(launched.program, defined) || !bare || !TEXT_READERS.has(programName(launched.program.text));
   };
   return commands.map((command, index) => PIPE.test(command.terminator) && pipedOnto(commands, index, runs));
 }
 
-/** True when a command after `index` in its pipeline, at the same nesting, `stores` what it is handed. */
+/**
+ * True when a command after `index` in its pipeline, at the same nesting, `stores` what it is handed. A `{ }` group
+ * piped into is one stage: each command in it reads what it is handed, whatever separates them, and the pipe after its
+ * `}` hands their output on, so the walk goes on through the group to what follows it.
+ */
 function pipedOnto(commands: readonly ShellCommand[], index: number, stores: (index: number) => boolean): boolean {
   const nesting = commands[index]?.nesting ?? 0;
+  let groups = 0;
   for (let next = index + 1; next < commands.length; next += 1) {
     const command = commands[next];
     if (command === undefined || command.nesting < nesting) {
@@ -267,10 +275,16 @@ function pipedOnto(commands: readonly ShellCommand[], index: number, stores: (in
     if (command.nesting > nesting) {
       continue;
     }
-    if (stores(next)) {
-      return true;
+    const closes = command.words.length === 1 && command.words[0]?.text === '}';
+    if (closes) {
+      groups = Math.max(0, groups - 1);
+    } else {
+      groups += command.words[0]?.text === '{' ? 1 : 0;
+      if (stores(next)) {
+        return true;
+      }
     }
-    if (!PIPE.test(command.terminator)) {
+    if (groups === 0 && !PIPE.test(command.terminator)) {
       return false;
     }
   }
