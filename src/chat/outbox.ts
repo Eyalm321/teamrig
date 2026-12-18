@@ -70,7 +70,10 @@ export interface OutboxState {
 
 export const EMPTY_OUTBOX: OutboxState = { v: 1, nextId: 1, pending: [], deliveries: [], made: [], lastDigest: {}, held: {} };
 
-const MARK_KINDS: readonly string[] = ['bold', 'code', 'link', 'list'] satisfies readonly ChatMark['kind'][];
+// Keyed by every mark kind, so a kind added to ChatMark and missed here fails to compile instead of making
+// an outbox that holds it unreadable.
+const MARK_KIND_SET: Readonly<Record<ChatMark['kind'], true>> = { bold: true, code: true, link: true, list: true };
+const MARK_KINDS: readonly string[] = Object.keys(MARK_KIND_SET);
 
 function isOptionalString(value: unknown): value is string | undefined {
   return value === undefined || typeof value === 'string';
