@@ -68,7 +68,11 @@ describe('a notice carries its kind’s structured fields alone (#2473 C3)', () 
     const notice = built({ kind: 'answer', team: 'shop', session: 'lead', task: 'T9', fields: { text: `logs in ${LOG_PATH}, ask ${MAIL} on buildbox` } });
     assert.equal(singleBody(notice, DEPS).text.split('\n')[1], 'Answer: logs in [path], ask [email] on [host]');
     // A scanner whose redaction misses what its check finds: the check after the redaction holds the notice.
-    const leaky: SecretScanner = Object.assign(Object.create(new SecretScanner(['zebra'])) as SecretScanner, { redact: (text: string) => text });
+    const leaky = new (class extends SecretScanner {
+      override redact(text: string): string {
+        return text;
+      }
+    })(['zebra']);
     const refused = buildNotice({ kind: 'answer', team: 'shop', session: 'lead', fields: { text: 'the word zebra' } }, 1, AT, { ...DEPS, scanner: leaky });
     assert.equal(refused.kind, 'refused');
     assert.ok(refused.kind === 'refused' && !refused.reason.includes('zebra'));
