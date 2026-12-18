@@ -75,7 +75,7 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       if (!config.budget.enabled) {
         return { body: budgetBody(off), problems };
       }
-      const { budget, focus } = config;
+      const { budget, priorities } = config;
       const onAccount = await account();
       const usage = await readStoredUsage(runtime, kit.paths, config.sessions);
       const peerStates = (await peerUsageOf(runtime, onAccount.peers)).flatMap((peer) => peer.states);
@@ -88,8 +88,8 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       const own = counted.find((each) => each.team.team === kit.paths.team);
       const ownCount = own ?? (await teamCountsOf(runtime, kit.paths, now));
       const tasks = [...ownCount.tasks];
-      const classes = classRowsOf({ states, tasks, focus, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });
-      const held = week.window === undefined || week.wPerPct === undefined ? new Set<string>() : spentClassesOf({ states, tasks, focus, weekFrom: week.window.start, wPerPct: week.wPerPct, now });
+      const classes = classRowsOf({ states, tasks, focus: priorities, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });
+      const held = week.window === undefined || week.wPerPct === undefined ? new Set<string>() : spentClassesOf({ states, tasks, focus: priorities, weekFrom: week.window.start, wPerPct: week.wPerPct, now });
       const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now);
       const forecast = fold === undefined ? undefined : fiveHourForecast(fold);
       const fiveHour: FiveHourInput | undefined = fold === undefined ? undefined : { fold, forecast, warn: fiveHourWarns(fold, forecast, budget) };

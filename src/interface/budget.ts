@@ -74,7 +74,7 @@ export interface ServedClass {
   readonly todayPct: number | null;
   /** The week's spend; null while the week's start or rate is unknown. */
   readonly weekPct: number | null;
-  /** Its share in `focus.allocation`; null when it has none. */
+  /** Its share in `priorities.allocation`; null when it has none. */
   readonly sharePct: number | null;
   /** Its week spend reached its share, so the WIP rule holds its tasks until the week resets. */
   readonly held: boolean;
