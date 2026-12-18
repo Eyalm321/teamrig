@@ -104,6 +104,30 @@ describe('hook guards (T5553, T5821)', () => {
     assert.equal(decisionOf(await alone(kit, 'install-guard', 'echo x > plugins/relative/a.md')), undefined);
   });
 
+  it("keeps refusing a write in a plugin folder when the team's kit cannot be opened, from its config file read raw (#3037)", async () => {
+    const kit = new CliHarness({ ...TEAM, pluginDirs: ['~/plugins/kit'] });
+    // The config loads, then the kit's burst log read fails, so openKit rejects and the guard gets no load.
+    const files = new Proxy(kit.files, {
+      get(target, key, receiver) {
+        if (key === 'read') {
+          return async (path: string) => {
+            if (path.endsWith('bursts.jsonl')) {
+              throw new Error('unreadable');
+            }
+            return target.read(path);
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const write = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(USER_HOME, 'plugins', 'kit', 'hooks', 'hooks.json'), content: '{}' }, cwd: APP });
+    assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { stdin: write, env: ALPHA, files })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'guards', 'pass-record-guard', 'install-guard', 'service-role-guard', 'secret-guard'], { stdin: write, env: ALPHA, files })), 'deny');
+    const elsewhere = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(USER_HOME, 'plugins', 'kit-old', 'a.md'), content: '{}' }, cwd: APP });
+    assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { stdin: elsewhere, env: ALPHA, files })), undefined);
+  });
+
   it('prints nothing for a call no guard has a word about, nor for input that is no hook payload', async () => {
     const kit = new CliHarness();
     assert.deepEqual(await set(kit, SHELL_SET, 'ls'), { code: EXIT.ok, stdout: [], stderr: [] });

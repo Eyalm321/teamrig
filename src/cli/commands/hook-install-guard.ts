@@ -28,14 +28,17 @@ async function importRecordPlacesOf(runtime: CliRuntime): Promise<GuardedPlace[]
 
 /**
  * The plugin folders the team's config names: the loaded ones, or for a config that does not load, those its raw JSON
- * names (`rawPluginDirsOf`), so a broken config is no way around them. None with no config, or none that reads as JSON.
+ * names (`rawPluginDirsOf`), so a broken config is no way around them. A team whose kit could not be opened at all is
+ * read the same way, from its config file's path, so a failed open fails closed too. None with no config, or none that
+ * reads as JSON.
  */
 async function pluginDirsOf(runtime: CliRuntime, guard: GuardLoad | undefined): Promise<readonly string[]> {
   const load = guard?.load;
-  if (load === undefined || load.status === 'missing') {
-    return [];
+  if (load?.status === 'loaded') {
+    return load.config.pluginDirs;
   }
-  return load.status === 'loaded' ? load.config.pluginDirs : rawPluginDirsOf((await runtime.files.read(load.path)) ?? '', runtime.userHome);
+  const path = load === undefined ? guard?.configPath : load.status === 'missing' ? undefined : load.path;
+  return path === undefined ? [] : rawPluginDirsOf((await runtime.files.read(path)) ?? '', runtime.userHome);
 }
 
 /** Each plugin folder the team's config names, kept whole: its hooks run in every session. */
