@@ -659,8 +659,8 @@ export function judgePushes(found: GitInvocations, context: GuardContext): PushV
   if (protectedPush === 'leased' || (protectedPush === 'normal' && context.pushToProtected === 'ask')) {
     return { decision: 'ask', updates, protectedPush };
   }
-  // An interpreter's text is its script: it names a push only for the doubts about shell code it may have written.
-  const lineDoubt = found.doubts.find((candidate) => !candidate.gated || found.mentionsPush || (candidate.shellCode === true && found.scriptMentionsPush))?.reason;
+  // An interpreter's text is its script, but what it writes may fill any doubt, so it names a push for every one.
+  const lineDoubt = found.doubts.find((candidate) => !candidate.gated || found.mentionsPush || found.scriptMentionsPush)?.reason;
   doubt ??= lineDoubt === undefined ? undefined : doubted(lineDoubt);
   if (doubt !== undefined) {
     return { decision: 'ask', updates, doubt: doubt.reason, ...reachedPart(doubt.reached) };

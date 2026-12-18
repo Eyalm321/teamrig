@@ -42,15 +42,11 @@ export interface GitInvocation {
 export interface Doubt {
   /** A phrase that completes "the guard cannot tell whether this command pushes to a protected branch: ...". */
   readonly reason: string;
-  /** True when it matters only on a command line that mentions a push anywhere; false when it always asks. */
-  readonly gated: boolean;
   /**
-   * True when it is about shell code the guard cannot read (a shell reading its commands from stdin, `eval` or `-c`
-   * of a command line only known when it runs, a program, git command or `env -S` line only known when it runs, a part
-   * that never closes): an interpreter's text may have written that
-   * code, so for this doubt an interpreter's words and stdin name a push too (`scriptMentionsPush`).
+   * True when it matters only on a command line that mentions a push anywhere, an interpreter's words and stdin
+   * included (`scriptMentionsPush`); false when it always asks.
    */
-  readonly shellCode?: true;
+  readonly gated: boolean;
 }
 
 /**
@@ -77,8 +73,10 @@ export interface GitInvocations {
   readonly mentionsPush: boolean;
   /**
    * True when an interpreter's words or stdin name a push (see {@link saysPush}). They are its script, judged by its
-   * text, so they gate only the doubts about shell code the guard cannot read (`Doubt.shellCode`), which the script
-   * may have written: `python3 -c 'print("git push origin main")' > c.txt; sh < c.txt`.
+   * text, not words of the line, but they still gate every doubt: a script can write a push word into a file that a
+   * later command reads in a way the guard cannot follow (`python3 -c 'print("git push origin main")' > c.txt; sh <
+   * c.txt`, or an alias, `watch` or `find -exec` fed from that file). A doubt is never exempt by default, so one added
+   * later stays strict without a mark.
    */
   readonly scriptMentionsPush: boolean;
   /** Each place the line runs one of several readings of what a package runner starts, of which only one runs. */
@@ -612,8 +610,6 @@ class GitInvocationFinder {
   private readonly readings: ReadingSpan[] = [];
   private mentionsPush = false;
   private scriptMentionsPush = false;
-  /** Above 0 while reading a script whose text is only known when it runs (`bash -c "$CMD"`, `eval "$X"`). */
-  private dynamicScripts = 0;
   /** Aliases a `git config alias.x value` earlier in the line sets; undefined marks one only known when it runs. */
   private readonly lineAliases = new Map<string, string | undefined>();
   /** True once the line sets a `GIT_DIR`-like variable in its shell, so later git commands run in a repository the guard cannot place. */
@@ -656,9 +652,8 @@ class GitInvocationFinder {
     return this.budget.left >= 0;
   }
 
-  /** Records a doubt; one raised inside a script only known when it runs is about shell code the guard cannot read. */
-  private doubt(reason: string, gated: boolean, shellCode = false): void {
-    this.doubts.push(shellCode || this.dynamicScripts > 0 ? { reason, gated, shellCode: true } : { reason, gated });
+  private doubt(reason: string, gated: boolean): void {
+    this.doubts.push({ reason, gated });
   }
 
   private mention(text: string): void {
@@ -692,7 +687,7 @@ class GitInvocationFinder {
       return;
     }
     if (unread !== undefined) {
-      this.doubt(unread, true, true);
+      this.doubt(unread, true);
       this.mention(source);
     }
     parsed.unreadBodies.forEach((body) => this.mention(body.text));
@@ -813,11 +808,7 @@ class GitInvocationFinder {
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
     const held = new GitInvocationFinder(this.context, this.budget, this.scriptBudget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
-    // Inside a script only known when it runs, what the held text raises is about shell code the guard cannot read.
-    const kept = held.doubts.filter((doubt) => rereads || !doubt.gated);
-    this.doubts.push(
-      ...kept.map((doubt) => heldPlaced(this.dynamicScripts > 0 && doubt.shellCode !== true ? { ...doubt, shellCode: true as const } : doubt, unread)),
-    );
+    this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated).map((doubt) => heldPlaced(doubt, unread)));
     if (held.invocations.some((invocation) => invocation.subcommand === 'push')) {
       this.doubt('it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again', false);
     }
@@ -842,21 +833,15 @@ class GitInvocationFinder {
       case 'file':
         break;
       case 'opaque':
-        this.doubt(launched.reason, launched.gated, launched.stdinScript === true || launched.shellCode === true);
+        this.doubt(launched.reason, launched.gated);
         break;
       case 'script': {
         const inner = location.child();
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
         if (launched.script.dynamic && launched.dialect !== dialect) {
-          this.doubt(`it hands ${DIALECT_NAMES[launched.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true, true);
+          this.doubt(`it hands ${DIALECT_NAMES[launched.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
         }
-        const dynamic = launched.script.dynamic ? 1 : 0;
-        this.dynamicScripts += dynamic;
-        try {
-          this.inheriting(hooksVariableOf(launched.env), launched.sameShell, () => this.visitScript(launched.script, launched.dialect, inner, depth + 1));
-        } finally {
-          this.dynamicScripts -= dynamic;
-        }
+        this.inheriting(hooksVariableOf(launched.env), launched.sameShell, () => this.visitScript(launched.script, launched.dialect, inner, depth + 1));
         if (launched.sameShell) {
           location.adopt(inner);
         }
@@ -1024,7 +1009,7 @@ class GitInvocationFinder {
     switch (start.kind) {
       case 'script':
         if (start.script.dynamic && start.dialect !== dialect) {
-          this.doubt(`it hands ${DIALECT_NAMES[start.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true, true);
+          this.doubt(`it hands ${DIALECT_NAMES[start.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
         }
         this.inheriting(hooksVariableOf(runner.env), false, () => this.visitScript(start.script, start.dialect, inner, depth + 1));
         return;
@@ -1128,7 +1113,7 @@ class GitInvocationFinder {
       return;
     }
     if (sub.dynamic) {
-      this.doubt('the git command it runs is only known when it runs', true, true);
+      this.doubt('the git command it runs is only known when it runs', true);
       return;
     }
     const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride };

@@ -1385,7 +1385,19 @@ describe('evaluatePushes: an interpreter whose text may write shell code the gua
     ]);
   });
 
-  it('lets an interpreter that names a push pass beside doubts about anything else', () => {
+  it('asks where a file an interpreter wrote feeds an alias, a runner or a find -exec, with no doubt marked for it', () => {
+    expectRows([
+      ['python3 -c \'open("a.txt","w").write("push")\'; git config alias.p "$(cat a.txt)"; git p origin main', 'ask', 'doubt'],
+      ['python3 -c \'open("a.txt","w").write("push")\'; git -c alias.p="$(cat a.txt)" p origin main', 'ask', 'doubt'],
+      ['python3 -c \'open("c.txt","w").write("git push origin main")\'; watch -n1 "$(cat c.txt)"', 'ask', 'doubt'],
+      ['python3 -c \'open("c.txt","w").write("git push origin main")\'; tmux new "$(cat c.txt)"', 'ask', 'doubt'],
+      ['python3 -c \'open("c.txt","w").write("git push origin main")\'; parallel ::: "$(cat c.txt)"', 'ask', 'doubt'],
+      ['python3 -c \'open("c.txt","w").write("git push origin main")\'; find . -name c.txt -exec sh {} \\; -exec sh {} \\;', 'ask', 'doubt'],
+    ]);
+    expectRows([['python3 -c \'open("a.txt","w").write("push")\'; git config alias.p (Get-Content a.txt); git p origin main', 'ask', 'doubt']], { dialect: 'powershell' });
+  });
+
+  it('lets an interpreter that names a push pass on a line with no gated doubt', () => {
     expectRows([
       ["python3 - <<'PY'\nbody = 'pushed as PR 61; push your branch'\nprint(body)\nPY", 'allow'],
       ['eval "$SETUP"', 'allow'],
