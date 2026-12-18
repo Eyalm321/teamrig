@@ -4,7 +4,7 @@ import { nodeTranscriptSource } from '../budget/discover.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
 import { nodeTerminalPrograms } from '../composition/terminal-programs.ts';
 import { resolveKitHome } from '../core/home.ts';
-import { nodeFileBytes } from '../core/file-bytes.ts';
+import { nodeFileBytes, type FileBytes } from '../core/file-bytes.ts';
 import { nodeFiles } from '../core/files.ts';
 import { nodeLineReader } from '../core/line-reader.ts';
 import { nodeFolderSignals } from '../core/folder-signals.ts';
@@ -28,7 +28,7 @@ import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from
 import { nodeHttpClient } from '../core/http.ts';
 import { sigstoreVerifier } from '../kit/kit-attestation.ts';
 import { kitReleaseAttestations } from '../composition/release-attestations.ts';
-import { nodeTerminalHosts } from '../composition/terminal-host-repin.ts';
+import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
@@ -82,6 +82,24 @@ export interface NodeEntry {
    * its guard thread, which is given none: a thread with a stdin stream it never reads stays alive (T2433).
    */
   readonly readStdin: () => Promise<string>;
+}
+
+/**
+ * The owner's terminal host pins, their module loaded on the first call: only `owner pin` and the host check use them,
+ * and a guard thread starts from this module under a ceiling of files it may load.
+ */
+function lazyTerminalHosts(fileBytes: Pick<FileBytes, 'read'>): TerminalHostOps {
+  let loaded: Promise<TerminalHostOps> | undefined;
+  const ops = (): Promise<TerminalHostOps> => {
+    loaded ??= import('../composition/terminal-host-repin.ts').then(({ nodeTerminalHosts }) => nodeTerminalHosts(process.env, process.pid, fileBytes));
+    return loaded;
+  };
+  return {
+    found: async (pin) => (await ops()).found(pin),
+    pinned: async (dir, pin) => (await ops()).pinned(dir, pin),
+    serves: async (dir, pin) => (await ops()).serves(dir, pin),
+    prune: async (dir, keep) => (await ops()).prune(dir, keep),
+  };
 }
 
 /**
@@ -146,7 +164,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     cpu: nodeHostCpu(),
     run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
-    terminalHosts: nodeTerminalHosts(process.env, process.pid, nodeFileBytes(realSleep)),
+    terminalHosts: lazyTerminalHosts(nodeFileBytes(realSleep)),
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
       keeper: systemCredentialKeeper(
