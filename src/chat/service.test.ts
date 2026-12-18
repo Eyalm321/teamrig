@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CHAT } from '../config/defaults.ts';
 import type { ChatCapsConfig, ChatConfig } from '../config/types.ts';
+import type { SecretPattern } from '../core/secret-patterns.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeChat } from '../testing/fake-chat.ts';
@@ -98,7 +99,11 @@ describe('where each kind goes (#2473 option C)', () => {
   it('refuses a notice whose text fails the check, tells the lead, and sends nothing', async () => {
     const { deps, chat, told } = world();
     // A scanner whose redaction misses what its check finds: the check after the redaction holds the notice.
-    const leaky: SecretScanner = Object.assign(Object.create(new SecretScanner(['zebra'])) as SecretScanner, { redact: (text: string) => text });
+    const leaky = new (class extends SecretScanner {
+      override redact(text: string): string {
+        return text;
+      }
+    })(['zebra']);
     const strict = new ChatNotices({ ...deps, scanner: leaky });
     assert.equal((await strict.raise(LEAD, notice('answer', { text: 'a zebra' }))).kind, 'refused');
     assert.equal(chat().sent.length, 0);
@@ -240,9 +245,11 @@ describe("a connector's answer (#2473)", () => {
     const { deps, chat, told } = world();
     // A scanner that passes the notice when it is built and finds a secret when the message is about to go.
     let reads = 0;
-    const late: SecretScanner = Object.assign(Object.create(new SecretScanner()) as SecretScanner, {
-      find: (text: string) => (text.includes('\n') && (reads += 1) > 1 ? { description: 'late find' } : undefined),
-    });
+    const late = new (class extends SecretScanner {
+      override find(text: string): SecretPattern | undefined {
+        return text.includes('\n') && (reads += 1) > 1 ? { id: 'late', description: 'late find', pattern: /late/u } : undefined;
+      }
+    })();
     const service = new ChatNotices({ ...deps, scanner: late });
     await service.raise(LEAD, BLOCKER);
     assert.equal(chat().attempts.length, 0);
@@ -252,10 +259,10 @@ describe("a connector's answer (#2473)", () => {
 
   it('fails closed and tells the lead when the redaction throws', async () => {
     const { deps, chat, told } = world();
-    const broken: SecretScanner = Object.assign(Object.create(new SecretScanner()) as SecretScanner, {
-      redact: () => {
+    const broken = new (class extends SecretScanner {
+      override redact(): string {
         throw new Error('scanner down');
-      },
+      }
     });
     const result = await new ChatNotices({ ...deps, scanner: broken }).raise(LEAD, notice('answer', { text: 'done' }));
     assert.equal(result.kind, 'refused');

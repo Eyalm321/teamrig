@@ -8,7 +8,7 @@ export const NOTICE_KINDS = ['decision', 'blocker', 'page', 'meeting', 'answer']
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 export function isNoticeKind(value: string): value is NoticeKind {
-  return (NOTICE_KINDS as readonly string[]).includes(value);
+  return NOTICE_KINDS.some((kind) => kind === value);
 }
 
 /**

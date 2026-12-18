@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER_GATED_KEYS } from '../config/owner-gated.ts';
 import { chatConnectorIds } from '../composition/team-connectors.ts';
-import type { ConnectorDeclaration } from '../plugin-api/index.ts';
+import { isConnectorDeclaration } from '../plugin-api/index.ts';
 import { chatDeclarationData, connectorDeclarationData } from '../testing/manifests.ts';
 import { chatConfigWarnings } from './chat-check.ts';
 
@@ -31,7 +31,8 @@ describe('chatConfigWarnings (#2473)', () => {
 
 describe('chatConnectorIds (#2473)', () => {
   it('takes the configured sections whose adapter declares the chat kind', () => {
-    const declarations = [chatDeclarationData({ id: 'phone' }), connectorDeclarationData({ id: 'github' }), chatDeclarationData({ id: 'unused' })] as unknown as ConnectorDeclaration[];
+    const declarations = [chatDeclarationData({ id: 'phone' }), connectorDeclarationData({ id: 'github' }), chatDeclarationData({ id: 'unused' })].flatMap((data) => (isConnectorDeclaration(data) ? [data] : []));
+    assert.equal(declarations.length, 3);
     assert.deepEqual(chatConnectorIds(declarations, { connectors: { github: {}, phone: {} } }), ['phone']);
   });
 });
