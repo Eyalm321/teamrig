@@ -4146,9 +4146,9 @@ budget hooks after each turn, and a read measures and writes nothing, so a numbe
 - `today`: `plannedPct` (what the pace line plans for today), `allowancePct` (the team's allowance; below
   `plannedPct` it is a short day), `usedPct` (everyone's use today), `pacePct` (the in-day pace) and `pastLimit`
   (the week is at 100%, which sets the allowance).
-- `classes`: `focus.classes` in their order, then a class a task still holds the config no longer lists, then the
+- `classes`: `priorities.classes` in their order, then a class a task still holds the config no longer lists, then the
   spend on no task (`name` `null`), each `{ "name", "todayPct", "weekPct", "sharePct", "held" }`: `sharePct` its
-  share in `focus.allocation`, `held` once its week spend reached that share, so the WIP rule holds its tasks.
+  share in `priorities.allocation`, `held` once its week spend reached that share, so the WIP rule holds its tasks.
 - `fiveHour`: `{ "usedPct", "resetsAt", "at", "ptsPerHour", "fullAt", "warn" }` from the newest status line reading
   of the window; `ptsPerHour` and `fullAt` are `null` until its readings span 15 minutes, `fullAt` too when it
   resets first; `warn` is what `check` tells the lead (at `budget.fiveHourWarnPct`, or filling before its reset).
