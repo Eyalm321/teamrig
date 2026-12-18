@@ -741,8 +741,9 @@ export interface NeedsYouConfig {
 
 /**
  * Who a chat connector takes word from (#2473): the app's own user id, as text, and what that user is to the team.
- * Written in the connector's section as `senders`, core's key there, not the connector's (src/chat/senders.ts). Slice
- * 1 takes the owner alone; the load refuses a `contact` until its own review (C5).
+ * Written in the connector's section as `senders`, core's key there, not the connector's (read by `parseChat` and
+ * `checkChatSenders` in src/config/parse.ts). Slice 1 takes the owner alone; the load refuses a `contact` until its own
+ * review (C5).
  */
 export interface ChatSender {
   readonly id: string;
