@@ -23,7 +23,6 @@ import { NODE_STORE_FOLDERS } from '../plugin-store/node-folders.ts';
 import { nodeKitTree } from '../kit/kit-tree.ts';
 import { nodeLauncherFiles } from '../kit/launcher.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
-import { nodeTerminalHosts } from '../composition/terminal-host-repin.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { folderPrivacyOnUse, servePortsOnUse } from './on-use-ports.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
@@ -161,7 +160,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     cpu: nodeHostCpu(),
     run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: deferred.terminalPrograms,
-    terminalHosts: nodeTerminalHosts(process.env, process.pid, nodeFileBytes(realSleep)),
+    terminalHosts: deferred.terminalHosts,
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
       keeper: systemCredentialKeeper(
