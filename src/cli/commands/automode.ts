@@ -170,10 +170,15 @@ function noticeLines(permissions: Pick<HostPermissions, 'allowSetting'>, leftOut
   return lines;
 }
 
+/** The NOTE lines telling the person which rules the sync left out, worded as every command prints them. */
+export function noteLines(notices: readonly string[]): readonly string[] {
+  return notices.map((line) => `NOTE ${line}`);
+}
+
 /** Prints the notes about rules the sync left out, one NOTE line each. */
 function printNotices(runtime: Pick<CliRuntime, 'out'>, notices: readonly string[]): void {
-  for (const line of notices) {
-    runtime.out.stdout(`NOTE ${line}`);
+  for (const line of noteLines(notices)) {
+    runtime.out.stdout(line);
   }
 }
 
