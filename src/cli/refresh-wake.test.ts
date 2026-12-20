@@ -5,6 +5,7 @@ import type { RefreshState } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
 import { WAKE_POLL_MS, WAKE_WAIT_MS } from './commands/hook-refresh-wake.ts';
+import { HOOK_TIMEOUT_MS } from './hook-timeouts.ts';
 import { EXIT } from './runtime.ts';
 
 // Each session's handover sits in a folder of its own (T6412).
@@ -30,6 +31,12 @@ function taken(kit: CliHarness): RefreshState {
 }
 
 describe('teamrig hook refresh-wake', () => {
+  it("waits past the SessionStart hook's limit, so a take still running is never raced, and ends inside its own (#2999)", () => {
+    // HOOK_TIMEOUT_MS holds hooks.json's limits (hook-timeouts.test.ts), so a changed limit there moves these too.
+    assert.ok(WAKE_WAIT_MS > (HOOK_TIMEOUT_MS['session-start'] ?? Infinity), 'past session-start');
+    assert.ok(WAKE_WAIT_MS < (HOOK_TIMEOUT_MS['refresh-wake'] ?? 0), 'inside refresh-wake');
+  });
+
   it('wakes the session a /clear just started from its refresh, with exit 2 and its handover on stderr', async () => {
     const kit = new CliHarness();
     await storeOf(kit).setState('alpha', taken(kit));
