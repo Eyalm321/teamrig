@@ -16,6 +16,7 @@ import { HOLDING_BUDGET, holdAlpha } from '../testing/budget-hold.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
 import { hostRunning, NO_PATHS_HOST } from '../testing/host.ts';
+import type { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
@@ -69,6 +70,25 @@ interface Alpha {
   readonly kit: CliHarness;
   readonly processes: FakeSessionProcesses;
   readonly options: RunOptions;
+}
+
+/** A process list whose first look under a process finds `spentMs` gone, as after a pass's slow earlier looks. */
+class SlowLook extends FakeSessionProcesses {
+  private readonly clock: FakeClock;
+  private spentMs: number;
+
+  constructor(clock: FakeClock, spentMs: number) {
+    super();
+    this.clock = clock;
+    this.spentMs = spentMs;
+  }
+
+  override async children(pid: number): ReturnType<FakeSessionProcesses['children']> {
+    const seen = await super.children(pid);
+    this.clock.advance(this.spentMs);
+    this.spentMs = 0;
+    return seen;
+  }
 }
 
 /**
@@ -371,6 +391,32 @@ describe('teamrig close', () => {
     shelled.processes.add({ pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' });
     assertRefused(await close(shelled, ['alpha', '--yes', '--session', 'lead']), /would also end the background shells it runs \(pid 8200\)/);
     assert.deepEqual(shelled.processes.ends, []);
+  });
+
+  it("takes no second look at a session's shells past the wake check's look deadline, keeps it, and the pass still records (#2901)", async () => {
+    const SHELL = { pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' };
+    // The hook's lock deadline is its 30 s limit less its 3 s output margin; the look deadline is 10 s before that.
+    const passAfter = async (spentMs: number): Promise<{ alpha: Alpha; processes: SlowLook; sleeps: readonly number[]; kinds: unknown }> => {
+      const alpha = await runningAlpha(75, reply(40_000), undefined, { ...TEAM, open: { idle: { mode: 'dry-run' } } });
+      const processes = new SlowLook(alpha.kit.clock, spentMs).add(TAB).add(CLAUDE).add(SHELL);
+      // The lead's tab runs the wake check, and with it the team's pass.
+      ok(await alpha.kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } }));
+      const before = alpha.kit.clock.sleeps.length;
+      const checked = await alpha.kit.run(['hook', 'wake-check'], { ...alpha.options, sessionProcesses: processes, stdin: JSON.stringify({ session_id: LEAD_TAB, cwd: APP }) });
+      assert.equal(checked.code, 0, [...checked.stdout, ...checked.stderr].join('\n'));
+      const state: unknown = JSON.parse(alpha.kit.files.get(PASS_STATE) ?? 'null');
+      return { alpha, processes, sleeps: alpha.kit.clock.sleeps.slice(before), kinds: isRecord(state) ? state['kinds'] : state };
+    };
+    const late = await passAfter(16_000);
+    assert.equal(late.sleeps.includes(2_000), false, 'no second look 16 s in: it would end past 17 s');
+    assert.ok(isRecord(late.kinds), 'the pass recorded');
+    assert.equal(late.kinds['alpha'], 'keep');
+    assert.match(late.alpha.kit.files.get(PASS_LOG) ?? '', /may also end the background shells it runs \(pid 8200\), and no time was left for a second look/);
+    assert.deepEqual(late.processes.ends, []);
+
+    const inTime = await passAfter(10_000);
+    assert.equal(inTime.sleeps.includes(2_000), true, 'a second look 10 s in still ends by the look deadline');
+    assert.match(inTime.alpha.kit.files.get(PASS_LOG) ?? '', /would also end the background shells it runs \(pid 8200\)/);
   });
 
   it('closes a session too big to resume when its refresh is ready, as its reopen starts fresh on its handover (T1248)', async () => {
