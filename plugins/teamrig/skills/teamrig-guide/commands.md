@@ -212,7 +212,10 @@ Flags:
   `time:<YYYY-MM-DD HH:MM>` (on the team's clock unless marked UTC; a bare day lasts to its end; a budget hold is a time, never an approval). It
   stays waiting until every reason has cleared. A new decision or approval wait posts the lead one inbox line
   (`T1 waits on your approval: <the card's question, else the note>`; an owner wait too, since the lead keeps the
-  owner's queue), unless the lead set it. A task wait (or an `--ask`) that would close a loop is refused with the fix
+  owner's queue), unless the lead set it. A new `task:` wait on another session's unfinished task, at any priority,
+  posts that task's owner `set T1 waiting on your T5: <the note>` and wakes it as `inbox add --wake now` does; where
+  that may not wake it (another team, from a session that is not a lead) the line goes alone and a NOTE says why, and
+  a set again that changes only the note posts nothing. A task wait (or an `--ask`) that would close a loop is refused with the fix
   ([errors](errors.md)). A task wait (or an `--ask`) on another session's less urgent task raises it in the same
   write to the waiter's priority, and a review or approval ask (a task of the waiter's leader or the security
   reviewer) to p1 at least, and tells its owner why (`your T5 "..": Raised to p1: T1 (web, p2) waits on its review or
