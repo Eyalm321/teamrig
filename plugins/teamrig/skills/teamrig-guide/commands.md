@@ -11859,9 +11859,12 @@ as a `login: retried` line in `<home>/restore/restore.log`. A tab whose last tur
 `overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart, each logged with `retry` and
 as an `api-error: retried` line in the same log. A tab whose last turn stopped on the plan's usage limit (`rate_limit`)
 is held until a minute after that limit resets, read from its last status line, then sent on once, logged with `retry`
-and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`),
-since the wake's prompt would cancel it as a typed one does: the check looks again each minute, and the work handed
-meanwhile wakes the fresh session. A session whose restart waits for work (its handover written with nothing it could
+and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`)
+and was asked less than 3 minutes ago, or is ending the session: the check looks again each minute, and the work
+handed meanwhile wakes the fresh session. A restart still pending after that, which the tab holds while a person was
+active in it, is woken through: the wake's prompt is marked so it leaves the restart armed, where any other prompt
+cancels it, and the restart acts once the woken turn ends. That wake's text ends by saying so, and asks the turn to
+add what it did to its handover, which was written before it. A session whose restart waits for work (its handover written with nothing it could
 start) is not woken with its old context either: the check that finds work for it starts its restart and looks again
 each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. A restart that ended without a word (its process was killed) leaves its request
 behind; once no restart could act on it any more (70 minutes after it was asked), the check in the tab it was asked
