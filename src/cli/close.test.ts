@@ -419,6 +419,46 @@ describe('teamrig close', () => {
     assert.match(inTime.alpha.kit.files.get(PASS_LOG) ?? '', /would also end the background shells it runs \(pid 8200\)/);
   });
 
+  it("judges two quiet sessions' shells at once, so their second looks' waits do not add up (#2901)", async () => {
+    const alpha = await runningAlpha(75, reply(40_000), undefined, { ...TEAM, open: { idle: { mode: 'dry-run' } } });
+    const BRAVO_SESSION = '0123abcd-0000-4000-8000-0000000000f6';
+    const bravoTab = { pid: 9000, parentPid: 7900, name: 'powershell.exe', commandLine: `powershell -NoExit -Command claude --resume ${BRAVO_SESSION}` };
+    const bravoClaude = { pid: 9100, parentPid: bravoTab.pid, name: 'claude.exe', commandLine: `claude --resume ${BRAVO_SESSION}` };
+    await new SessionRecordStore(alpha.kit.files, { sessions: SESSIONS }).write('bravo', { claudePid: bravoClaude.pid, hostSession: BRAVO_SESSION, at: '2030-01-08T08:00:00.000Z' });
+    const bravoTranscript = projectTranscriptPath(join(USER_HOME, '.claude', 'projects'), APP, BRAVO_SESSION);
+    await alpha.kit.files.write(bravoTranscript, reply(40_000));
+    // Each look at a session's shells, by its AI CLI's pid, in the order the pass takes them.
+    const looks: number[] = [];
+    const processes = new (class extends FakeSessionProcesses {
+      override async children(pid: number): ReturnType<FakeSessionProcesses['children']> {
+        looks.push(pid);
+        return super.children(pid);
+      }
+    })()
+      .add(TAB)
+      .add(CLAUDE)
+      .add({ pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' })
+      .add(bravoTab)
+      .add(bravoClaude)
+      .add({ pid: 9200, parentPid: bravoClaude.pid, name: 'bash.exe', commandLine: 'bash -c npm test' });
+    const transcripts = new MemoryTranscripts({ [TRANSCRIPT]: reply(40_000), [bravoTranscript]: reply(40_000) }, NOW - 75 * MINUTE_MS);
+    ok(await alpha.kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } }));
+    // A session runs where the memory listing has its AI CLI.
+    const memory = new FakeHostMemory().lists([...ROWS, { pid: bravoClaude.pid, parent: bravoTab.pid, bytes: 1100 * MB }]);
+    const checked = await alpha.kit.run(['hook', 'wake-check'], { ...alpha.options, sessionProcesses: processes, transcripts, memory, stdin: JSON.stringify({ session_id: LEAD_TAB, cwd: APP }) });
+    assert.equal(checked.code, 0, [...checked.stdout, ...checked.stderr].join('\n'));
+    const alphaLooks = looks.flatMap((pid, at) => (pid === CLAUDE.pid ? [at] : []));
+    const bravoLooks = looks.flatMap((pid, at) => (pid === bravoClaude.pid ? [at] : []));
+    assert.equal(alphaLooks.length, 2, `alpha's shells were looked at twice: ${JSON.stringify(looks)}`);
+    assert.equal(bravoLooks.length, 2, `bravo's shells were looked at twice: ${JSON.stringify(looks)}`);
+    assert.ok(Math.max(alphaLooks[0] ?? Infinity, bravoLooks[0] ?? Infinity) < Math.min(alphaLooks[1] ?? -1, bravoLooks[1] ?? -1), `both first looks came before either second look: ${JSON.stringify(looks)}`);
+    const state: unknown = JSON.parse(alpha.kit.files.get(PASS_STATE) ?? 'null');
+    const kinds = isRecord(state) ? state['kinds'] : state;
+    assert.ok(isRecord(kinds), 'the pass recorded');
+    assert.deepEqual([kinds['alpha'], kinds['bravo']], ['keep', 'keep']);
+    assert.deepEqual(processes.ends, []);
+  });
+
   it('closes a session too big to resume when its refresh is ready, as its reopen starts fresh on its handover (T1248)', async () => {
     const big = await runningAlpha(75, reply(400_000));
     const store = new RefreshStore(big.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
