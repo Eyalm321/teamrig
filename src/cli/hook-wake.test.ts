@@ -23,7 +23,7 @@ import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 import { formatIdlePassState, IDLE_PASS_LOG_EVERY_MS, passedState, TREE_PASS_AFTER_MS } from './idle-pass-log.ts';
-import { DAY_PROBE_RECHECK_MS, RESTART_RECHECK_MS } from './commands/hook-wake.ts';
+import { DAY_PROBE_RECHECK_MS, RESTART_NEXT_LINE, RESTART_RECHECK_MS, RESTART_WAKE_GRACE_MS } from './commands/hook-wake.ts';
 import { GIVE_UP_MS } from '../refresh/restart.ts';
 import type { RefreshState, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
@@ -384,7 +384,35 @@ describe('hook wake-check', () => {
     await store.setRestart('alpha', { ...request, phase: 'ending' });
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending too');
     await store.clearRestart('alpha');
-    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
+    const woke = answerOf(await check(kit));
+    assert.ok(isRecord(woke) && woke['kind'] === 'wake' && typeof woke['text'] === 'string');
+    assert.deepEqual(woke['ids'], ['T1']);
+    assert.equal(woke['text'].includes(RESTART_NEXT_LINE), false, 'a plain wake says no restart comes next');
+    assert.deepEqual(await keptPrompt(kit), { tab: ALPHA_TAB, text: woke['text'] });
+  });
+
+  it('wakes through a restart still pending past the grace, its prompt marked to keep the restart; inside the grace or while ending it holds (#2996)', async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { batchSeconds: 0 } });
+    const store = new RefreshStore(kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    const request: RestartRequest = { phase: 'pending', at: new Date(kit.clock.now()).toISOString(), pid: 4100, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: false, effort: null };
+    await check(kit);
+    await store.setRestart('alpha', request);
+    await hand(kit, 'Fix the login', 'p0');
+    kit.clock.advance(RESTART_WAKE_GRACE_MS - SECOND);
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'inside the grace');
+    kit.clock.advance(SECOND);
+    await store.setRestart('alpha', { ...request, phase: 'ending' });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending the session');
+    await store.setRestart('alpha', request);
+    const woke = answerOf(await check(kit));
+    assert.ok(isRecord(woke) && woke['kind'] === 'wake' && typeof woke['text'] === 'string', 'past the grace it wakes');
+    assert.deepEqual(woke['ids'], ['T1']);
+    assert.ok(woke['text'].endsWith(`\n${RESTART_NEXT_LINE}`), 'it tells the woken turn its restart runs when the turn ends');
+    assert.deepEqual(await keptPrompt(kit), { tab: ALPHA_TAB, text: woke['text'], throughRestart: request.at }, 'marked as sent through the restart, the line kept too');
+    const prompted = await kit.run(['hook', 'inbox-reminder'], { env: { TEAMRIG_SESSION: 'alpha' }, stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP, prompt: woke['text'] }) });
+    assert.equal(prompted.code, EXIT.ok, prompted.stderr.join('\n'));
+    assert.deepEqual(await store.restart('alpha'), request, 'its prompt leaves the restart pending, to act after the turn');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'one wake');
   });
 
   it('wakes a session whose restart request is older than any restart that could act on it, with the automatic restart off', async () => {
