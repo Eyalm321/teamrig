@@ -427,6 +427,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       it decided by that leader (READY once nothing else waits) and wakes the task's owner; a leader above the
       owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
       reviewer (an approval it answers with approve). --answers names the decision when more than one waits
+  update <id> --question .. [--options ..] [--recommend ..] [--default ..] [--why-ask ..] [--gate ..]
+      [--affects ..] [--commit <sha>] [--run <path>] [--security] [--note ..]   edits the card of a task
+      waiting on the owner, its status and waits unchanged (its owner or a leader above it): the parts given
+      replace the card's and are checked as a set's are, so a new question, options or recommendation on a
+      security-related card needs a new verdict; the task's owner gets an inbox line naming the editor
   update <team>/<id> --note .. [--later <date>|none|--decided [--answers <leader>|owner]]   the lead at a team
       tree's root, who asks the owner the decisions of the teams under it, notes their tasks, puts a card off or
       records the owner's or its own answer, named as its batch prints them: web/T12
