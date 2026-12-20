@@ -340,7 +340,7 @@ async function clearTaken(deps: RestartDeps, plan: RestartPlan): Promise<boolean
 }
 
 /**
- * When no take came in CLEAR_TAKEN_WAIT_MS (#2999): a session of the same Claude Code process that the restore registry
+ * When no take came in CLEAR_TAKEN_WAIT_MS (#2999): a session of the same host process that the restore registry
  * has from since the request, under another session id, is the one the /clear started, its SessionStart hook having
  * run past its time limit. The runner then takes the refresh itself and posts that session its wake; `takeLate` is
  * shared with `hook refresh-wake`, so of the two only the first takes it and wakes. Undefined when no such session
