@@ -335,8 +335,6 @@ describe('evaluatePushes: where a push hides', () => {
       // Output piped only to programs that read it as text.
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep -c git", 'allow'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | head -5 | wc -l", 'allow'],
-      // Text readers in a brace group, and nothing after it that runs the text.
-      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | wc -l", 'allow'],
     ]);
     expectRows([
       // Backticks perl runs as a command, or code inside a string or a replacement, still ask.
@@ -352,6 +350,17 @@ describe('evaluatePushes: where a push hides', () => {
       // Text readers in a brace group hand the text on to what follows the group's `}`.
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | perl", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; head -1; } | sh", 'ask', 'doubt'],
+      // Any group or compound on the line: its output may reach a runner where the pipe walk does not look, so a group
+      // of text readers with nothing after it that runs the text asks too.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | wc -l", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | (perl)", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | ( grep git ) | perl", 'ask', 'doubt'],
+      ["( perl -ne 'print if /`git push origin main`/' docs/x.md; ) | perl", 'ask', 'doubt'],
+      ["{ perl -ne 'print if /`git push origin main`/' docs/x.md; } | sh", 'ask', 'doubt'],
+      ["{ perl -ne 'print if /`git push origin main`/' docs/x.md | grep git; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { { grep git; }; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | if grep -q x f; then grep git; fi | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | while read -r l; do echo \"$l\"; done | sh", 'ask', 'doubt'],
       // A reader named by a path is not taken as the plain reader: it may be any program.
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | ./grep git", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | /x/grep git", 'ask', 'doubt'],

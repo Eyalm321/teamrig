@@ -245,9 +245,14 @@ export function rereadingCommands(commands: readonly ShellCommand[], defined: Li
  * For each of `commands`, whether it pipes its output on to a later command of its pipeline that may run it: anything
  * but an external text reader named bare (see {@link TEXT_READERS}), so perl, ruby or php reading a script on stdin,
  * xargs that starts one, a shell or a reader named by a path counts, and so does a reader that hands the text on to
- * one, through a `{ }` group too (#1426).
+ * one, through a `{ }` group too (#1426). On a line that holds any group or compound, every command's output may run:
+ * a `( )` group sits on the separators rather than in the nesting, so output can reach a runner where the pipe walk
+ * does not look, and such lines are rare enough that asking costs little.
  */
 export function outputRunsOn(commands: readonly ShellCommand[], defined: LineCommands): readonly boolean[] {
+  if (commands.some((command) => /[()]/.test(command.terminator) || BASH_KEYWORDS.has(command.words[0]?.text ?? ''))) {
+    return commands.map(() => true);
+  }
   const launches = commands.map((command) => launch(command.words, 'bash', command.stdin));
   const runs = (index: number): boolean => {
     const launched = launches[index];
