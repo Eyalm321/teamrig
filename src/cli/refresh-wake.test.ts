@@ -19,6 +19,11 @@ function storeOf(kit: CliHarness): RefreshStore {
   return new RefreshStore(kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
 }
 
+/** Alpha's refresh as the lead's request leaves it before the /clear, at the harness's now. */
+function ready(kit: CliHarness): RefreshState {
+  return { phase: 'ready', task: 'T3', at: new Date(kit.clock.now()).toISOString(), tokens: null, noticed: true, transcript: null, claudePid: null };
+}
+
 /** Alpha's refresh as SessionStart leaves it after the /clear took it, at the harness's now. */
 function taken(kit: CliHarness): RefreshState {
   return { phase: 'refreshed', task: 'T3', at: new Date(kit.clock.now()).toISOString() };
@@ -39,7 +44,7 @@ describe('teamrig hook refresh-wake', () => {
   it('waits for the SessionStart hook beside it to take the refresh', async () => {
     const kit = new CliHarness();
     const store = storeOf(kit);
-    await store.setState('alpha', { phase: 'ready', task: 'T3', at: new Date(kit.clock.now()).toISOString(), tokens: null, noticed: true, transcript: null, claudePid: null });
+    await store.setState('alpha', ready(kit));
     let waits = 0;
     const sleep = async (ms: number): Promise<void> => {
       waits += 1;
@@ -50,6 +55,50 @@ describe('teamrig hook refresh-wake', () => {
     };
     assert.equal((await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear'), sleep })).code, EXIT.wake);
     assert.equal(waits, 3, 'it looked again until the refresh was taken');
+  });
+
+  it('takes a refresh still ready when its wait ends, which the SessionStart hook ran past its limit without taking, and wakes (#2999)', async () => {
+    const kit = new CliHarness();
+    const store = storeOf(kit);
+    await store.setState('alpha', ready(kit));
+    const woken = await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear') });
+    assert.deepEqual(woken, {
+      code: EXIT.wake,
+      stdout: [],
+      stderr: [`You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps.`],
+    });
+    assert.equal(kit.clock.sleeps.length, WAKE_WAIT_MS / WAKE_POLL_MS, 'it waited its whole limit first');
+    const state = await store.state('alpha');
+    assert.equal(state?.phase, 'refreshed');
+    assert.equal(state.at, new Date(kit.clock.now()).toISOString());
+  });
+
+  it('gives a late take the rest of the start note in a file its wake names: here an inbox line read after the handover (#2999)', async () => {
+    const kit = new CliHarness();
+    const store = storeOf(kit);
+    await store.setState('alpha', ready(kit));
+    kit.clock.advance(60_000);
+    assert.equal((await kit.run(['inbox', 'add', '--to', 'alpha', '--text', 'stop at the next step', '--session', 'lead'])).code, EXIT.ok);
+    assert.equal((await kit.run(['inbox', 'read', '--session', 'alpha'])).code, EXIT.ok);
+    const woken = await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear') });
+    const note = join(TEAM_HOME, 'handover', 'alpha.start.md');
+    assert.equal(woken.code, EXIT.wake);
+    assert.deepEqual(woken.stderr, [
+      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. Your SessionStart hook ran out of time, so the rest of its note is in ${note}: read it after your handover.`,
+    ]);
+    const text = (await kit.files.read(note)) ?? '';
+    assert.ok(text.startsWith('Your old session read 1 inbox line(s) after your handover was written'), text);
+    assert.ok(text.includes('lead: stop at the next step'), text);
+  });
+
+  it("wakes nothing at the end of its wait when the restart's runner holds the late take", async () => {
+    const kit = new CliHarness();
+    const store = storeOf(kit);
+    const state = ready(kit);
+    await store.setState('alpha', state);
+    assert.equal(await store.claimLateTake('alpha', state.at), true);
+    assert.deepEqual(await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear') }), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.equal((await store.state('alpha'))?.phase, 'ready');
   });
 
   it('wakes nothing at another start, or at a /clear that took no refresh, after waiting at most its limit', async () => {
