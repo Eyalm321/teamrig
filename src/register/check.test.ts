@@ -940,6 +940,7 @@ describe('checkTasks: WAIT-CYCLE (#2995)', () => {
     assert.deepEqual(lines([{ ...author, status: 'in-progress', waits: [] }, review]), [], 'the author works on');
     assert.deepEqual(lines([{ ...author, status: 'done', waits: [] }, review]), [], 'the author finished');
     assert.deepEqual(lines([author, { ...review, status: 'done', waits: [] }]), [], 'the review finished');
+    assert.deepEqual(lines([author, { ...review, status: 'in-progress' }]), [], 'the reviewer took the review up again');
   });
 
   it('leaves a real loop to LOOP alone', () => {
@@ -968,6 +969,15 @@ describe('checkTasks: READY-LATE (#2995)', () => {
     assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(90) }])]), ['READY T1', 'READY-LATE T1']);
     const [late] = checkTasks([waiting([{ kind: 'time', at: clock(90) }])], NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'READY-LATE');
     assert.equal(late?.detail, 'ready since 01-10 10:30 UTC, 90 min ago, and still waiting: its owner sets its next status');
+    assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(READY_LATE_MINUTES) }])]), ['READY T1'], 'ready exactly the limit is not late yet');
+  });
+
+  it('says a verifying task is unverified, and leaves a decided task to READY alone', () => {
+    const proof = testTask({ id: 'T1', owner: 'alpha', status: 'verifying', waits: [{ kind: 'time', at: clock(90) }], ownerSeenAt: FRESH, updatedAt: FRESH });
+    const [late] = checkTasks([proof], NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'READY-LATE');
+    assert.equal(late?.detail, 'ready since 01-10 10:30 UTC, 90 min ago, and unverified: its owner verifies it now');
+    const decided = { ...waiting([{ kind: 'time', at: clock(90) }]), decided: { by: 'lead', at: minutesAgo(90).toISOString(), note: 'human decided: ship it' } };
+    assert.deepEqual(flagged([decided]), ['READY T1']);
   });
 
   it("reads a task wait's clear from that task's finish, never from either task's last event", () => {
