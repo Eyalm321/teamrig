@@ -245,7 +245,9 @@ export async function tellWaitedOnOwners(
   // Loaded only when a line goes out: the inbox command is a lazy part of the CLI.
   const { tellAndWake } = await import('./inbox.ts');
   const sender = { from: { team: own, id: by }, paths: team.paths, config: team.config, roster: team.roster };
-  const said = (note?.trim() ?? '') === '' ? '' : `: ${cut(note?.trim() ?? '', WAIT_NOTE_CHARS)}`;
+  // An inbox item is one line, and a verdict handed back often spans several: each run of whitespace becomes a space.
+  const flat = (note ?? '').replace(/\s+/g, ' ').trim();
+  const said = flat === '' ? '' : `: ${cut(flat, WAIT_NOTE_CHARS)}`;
   const reached: string[] = [];
   for (const { team: holder, waited } of owners) {
     const named = holder === own ? task.id : `${own}/${task.id}`;
