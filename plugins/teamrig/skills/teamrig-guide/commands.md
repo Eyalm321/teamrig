@@ -11603,7 +11603,8 @@ it, and logs each wake with its cost (W, and the share of the week at today's W 
 `<team>/state/wakes.jsonl`. A task wakes the session once, when it is the
 session's, open or in progress, at `wake.priority` or more urgent (p1 by default; p0 only while the session's
 budget holds it, past its daily budget with no room left in the team's day, or a short day pauses it, and p0 and p1
-only in quiet hours), with every task it comes after finished, and changed by someone else
+only in quiet hours), or at any priority once a time it waits for came or a task it waits on finished outside
+those rests, with every task it comes after finished, and changed by someone else
 since the session last touched it. Work below `wake.priority` the session can start and has not seen wakes it once all
 the same when it piles up: `wake.pileUpTasks` (3) such tasks or more, or the oldest unseen `wake.pileUpHours` (2)
 hours, never while its budget holds it or in quiet hours (T6895). Tasks handed within `wake.batchSeconds` wake it once, and wakes are
