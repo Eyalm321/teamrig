@@ -456,6 +456,23 @@ Flags:
   `none` brings it back at once. It goes with a `--note` alone (what the owner said), only on a task waiting on the
   owner's decision or approval, by its owner or a leader above it, or as `<team>/<id>` by the lead who asks the owner
   that team's decisions; a time already passed is refused.
+- `--question "<what is decided>"`: a card edit, with the other card flags below. The task's owner or a leader above
+  it changes the parts of the card a task waiting on the owner's decision or approval asks, its status and waits
+  unchanged, so a leader putting the owner's batch or the meeting together makes an unclear card answerable without
+  waking its session. The parts given replace the card's, the rest kept, and go through the checks a `set`'s card
+  does: a new question, options or recommendation on a security-related card needs a new security verdict, whoever
+  wrote it. A card edit goes with a `--note` alone; one that changes nothing, or one on a task waiting on no decision
+  or approval of the owner, is refused (that card is its owner's to set). The task's owner gets an inbox line naming
+  the editor, and a later `set` keeps the edited card but for the parts it names.
+- `--options "<a> | <b>"`: on a card edit, the card's choices, as on `set`.
+- `--recommend ..`: on a card edit, which choice and why, as on `set`.
+- `--default ..`: on a card edit, what happens with no answer by the due date, as on `set`.
+- `--why-ask ..`: on a card edit, why the owner is asked about what the owner ordered, as on `set`.
+- `--gate <gate>`: on a card edit, the owner gate or business decision the card asks about, as on `set`.
+- `--affects ..`: on a card edit, what a test, measure or proof asks the owner for, as on `set`.
+- `--commit <sha>`: on a card edit, the commit the owner approves, as on `set`.
+- `--run <path>`: on a card edit, the audited hand step file the card hands the owner, as on `set`.
+- `--security`: on a card edit, marks the card security-related, as on `set`.
 - `--decided`: records the owner's answer to a waiting card, the `--note` saying what the owner decided
   (`--note "owner decided: <decision>"`). The task drops its waits on the owner's decision and approval (a waiting
   task its time waits too), so the card leaves the meeting's DECISIONS and the batches, and it stays in its status
