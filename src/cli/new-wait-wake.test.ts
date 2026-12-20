@@ -5,6 +5,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import type { CliHarness, CliResult, RunOptions } from '../testing/cli-harness.ts';
 import { teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { WakeAsks } from '../wake/asks.ts';
+import { WAIT_NOTE_CHARS } from './commands/register-team.ts';
 import { EXIT } from './runtime.ts';
 
 // #2994: a `set` that newly waits on another session's unfinished task tells that task's owner and wakes it, as
@@ -103,5 +104,38 @@ describe("a new wait on another session's task tells and wakes its owner (#2994)
     assert.equal(waitLinesOf(kit, 'app', 'alpha').length, 1);
     assert.equal(await asksOf(kit, 'app', 'alpha'), 0);
     assert.match(result.stderr.join('\n'), /^WAKES no one: wake\.enabled is false on the team of alpha$/m);
+  });
+
+  it('a note over several lines reaches the owner as one line, with one wake ask', async () => {
+    const kit = await reviewing();
+    await ok(kit, waitOn('T2', 'T1', 'bravo', 'CHANGES NEEDED\n  see row 2\r\nthen re-run'));
+    assert.deepEqual(waitLinesOf(kit, 'app', 'alpha'), ['- 2030-01-08 10:00 bravo: set T2 waiting on your T1: CHANGES NEEDED see row 2 then re-run']);
+    assert.equal(await asksOf(kit, 'app', 'alpha'), 1);
+  });
+
+  it('a long note is quoted cut to WAIT_NOTE_CHARS', async () => {
+    const kit = await reviewing();
+    await ok(kit, waitOn('T2', 'T1', 'bravo', 'x'.repeat(WAIT_NOTE_CHARS + 50)));
+    const [line] = waitLinesOf(kit, 'app', 'alpha');
+    const quoted = (line ?? '').split('waiting on your T1: ')[1] ?? '';
+    assert.ok(quoted.length > 0 && quoted.length <= WAIT_NOTE_CHARS, quoted);
+    assert.equal(await asksOf(kit, 'app', 'alpha'), 1);
+  });
+
+  it("an owner the write already told, by raising its task to the review's priority, gets the wake alone: no second line", async () => {
+    const kit = await reviewing({}, 'p1');
+    await ok(kit, waitOn('T2', 'T1', 'bravo'));
+    const inbox = kit.files.get(teamInboxOf('app', 'alpha')) ?? '';
+    assert.match(inbox, /your T1 "Ship the page": Raised to p1: T2 \(bravo, p1\) waits on it\./);
+    assert.deepEqual(waitLinesOf(kit, 'app', 'alpha'), []);
+    assert.equal(await asksOf(kit, 'app', 'alpha'), 1);
+  });
+
+  it("a task set verifying with a wait on another session's task tells and wakes that owner too", async () => {
+    const kit = await reviewing();
+    const set = ['set', 'T2', '--status', 'verifying', '--proof', 'the page loads once T1 ships', '--followups', 'none', '--waits', 'task:T1', '--note', 'proof after T1', '--session', 'bravo'];
+    await ok(kit, set);
+    assert.deepEqual(waitLinesOf(kit, 'app', 'alpha'), ['- 2030-01-08 10:00 bravo: set T2 waiting on your T1: proof after T1']);
+    assert.equal(await asksOf(kit, 'app', 'alpha'), 1);
   });
 });
