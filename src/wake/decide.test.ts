@@ -13,6 +13,7 @@ import {
   costText,
   decideWake,
   effectivePriority,
+  isAwake,
   isNews,
   isWakeWorthy,
   NO_SETTLED_MOMENTS,
@@ -371,6 +372,12 @@ describe('a cleared wait past wake.priority (#2993)', () => {
     const answered = timed({ waits: [ON_LEAD], answer: { ...APPROVED, at: '2030-01-08T10:30:00.000Z' } });
     const asked = decideWake(input(tasksOf(timed({ waits: [ON_LEAD] })), QUIET, { batchMs: 0, awake: true }));
     assert.deepEqual(decideWake(input(tasksOf(answered), asked.state, { now: LATER, batchMs: 0, awake: true })).verdict, { kind: 'none' });
+  });
+
+  it("wakes nothing while the week's stop holds the session, quiet hours and the budget's hold aside", () => {
+    const awake = isAwake({ held: false, quiet: false, weekStopped: true });
+    const before = decideWake(input(tasksOf(timed()), QUIET, { batchMs: 0, awake }));
+    assert.deepEqual(decideWake(input(tasksOf(timed()), before.state, { now: LATER, batchMs: 0, awake })).verdict, { kind: 'none' });
   });
 
   it('fires exactly once across a /clear, whose new tab rebuilds the wake state, and a resumed open', () => {

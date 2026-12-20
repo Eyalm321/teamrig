@@ -247,6 +247,7 @@ describe('reopenVerdict', () => {
     assert.deepEqual(idsOf(reopen({ tasks })), ['T4']);
     assert.deepEqual(reopen({ tasks, rest: { held: true, quiet: false } }), { kind: 'stay' });
     assert.deepEqual(reopen({ tasks, rest: { held: false, quiet: true } }), { kind: 'stay' });
+    assert.deepEqual(reopen({ tasks, rest: { held: false, quiet: false, weekStopped: true } }), { kind: 'stay' });
   });
 
   it("reopens once another team of the tree finished a task it waits on, and stays closed while that task is open (T1139)", () => {
