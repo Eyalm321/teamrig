@@ -615,6 +615,18 @@ describe("runRestart through the tab's mod", () => {
     assert.deepEqual(world.woken, []);
   });
 
+  it("still fails when the process's newer session is bound to another team session (#2999)", async () => {
+    const world = await new World().arm();
+    world.onSleep(3, async () => {
+      await world.asks.claim(SESSION);
+      await world.deps.restore.write(restoreEntry());
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: CLEARED_SESSION, session: 'beta', createdAt: world.clock.now(), updatedAt: world.clock.now() });
+    });
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'failed', why: CLAIMED_NO_CLEAR });
+    assert.equal((await world.store.state('alpha'))?.phase, 'ready');
+    assert.deepEqual(world.woken, []);
+  });
+
   it("counts a claim that lands just before its withdraw as the tab's", async () => {
     const world = await new World().arm();
     const asks = new ClaimedAtWithdraw(world.files, ASK_DIR, () => world.sessionStarts());
