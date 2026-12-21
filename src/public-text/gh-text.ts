@@ -6,6 +6,8 @@ import type { ShellWord } from '../push-guard/tokenizer.ts';
  * `--notes`, `--subject`, `--description`), the flags that name a file of it (`--body-file`, `--notes-file`), and a
  * `gh api` call's fields (`-f`, `-F`, a `-F` value `@file`) and `--input`. A file is read at call time. Text from stdin
  * (`-`, `@-`) or a word only known when the line runs cannot be read, so it is named as such, never passed as clean.
+ * So is text gh builds itself when it runs: `pr create --fill` from the commits, `release create --notes-from-tag`
+ * from the tag's message.
  */
 
 /** One piece of text a call sends, as its flag names it. */
@@ -35,7 +37,21 @@ const FILE_FLAGS: ReadonlyMap<string, string> = new Map([
   ['--notes-file', '--notes-file'],
 ]);
 
-/** `gh api`'s fields: `-f` takes its value as text; `-F` reads `@file` (and `@-`, stdin) as the file's text. */
+/** The switches by which a command has gh build its text when it runs, by command, each spelling to the long name and why. */
+const BUILT_BY_GH: ReadonlyMap<string, ReadonlyMap<string, { readonly source: string; readonly why: string }>> = new Map([
+  [
+    'pr create',
+    new Map([
+      ['--fill', { source: '--fill', why: 'gh builds it from the commits' }],
+      ['-f', { source: '--fill', why: 'gh builds it from the commits' }],
+      ['--fill-first', { source: '--fill-first', why: 'gh builds it from the first commit' }],
+      ['--fill-verbose', { source: '--fill-verbose', why: 'gh builds it from the commits' }],
+    ]),
+  ],
+  ['release create', new Map([['--notes-from-tag', { source: '--notes-from-tag', why: "gh builds it from the tag's message" }]])],
+]);
+
+/** `gh api`'s fields:`-f` takes its value as text; `-F` reads `@file` (and `@-`, stdin) as the file's text. */
 const API_RAW_FIELDS: ReadonlySet<string> = new Set(['-f', '--raw-field']);
 const API_FIELDS: ReadonlySet<string> = new Set(['-F', '--field']);
 const API_INPUT = '--input';
@@ -120,6 +136,7 @@ export function ghTextsOf(words: readonly ShellWord[]): GhText[] {
     return apiTextsOf(words.slice(1));
   }
   const texts: GhText[] = [];
+  const built = BUILT_BY_GH.get(`${words[0]?.text ?? ''} ${words[1]?.text ?? ''}`);
   for (let index = 1; index < words.length; index += 1) {
     const word = words[index];
     if (word === undefined || !word.text.startsWith('-')) {
@@ -131,7 +148,10 @@ export function ghTextsOf(words: readonly ShellWord[]): GhText[] {
     const flag = flagOf(word.text);
     const text = TEXT_FLAGS.get(flag.name);
     const file = FILE_FLAGS.get(flag.name);
-    if (text !== undefined) {
+    const switched = built?.get(flag.name);
+    if (switched !== undefined && flag.value !== 'false') {
+      texts.push({ kind: 'unreadable', source: switched.source, why: switched.why });
+    } else if (text !== undefined) {
       const value = valueAt(words, index, flag.value);
       texts.push(textOf(text, value.word, value.text));
       index = value.last;
