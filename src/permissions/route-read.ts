@@ -75,6 +75,7 @@ export const READ_ROUTE_EXCLUDED: ReadonlyMap<string, string> = new Map([
   ['kit versions', 'new with T5278: it stays judged by a prompt until the security reviewer reads it as a route'],
   ['memory audit', "new with T7279: it reads the host's transcripts and memory files and prints their names; a prompt judges it until the security reviewer reads it as a route"],
   ['policy', 'new with T7158: it reads the user policy file and the team config; a prompt judges it until the security reviewer reads it as a route'],
+  ['public-text check', 'it reads a file the caller names, or stdin, and shows the places of what it finds there (C4); a prompt judges it until the security reviewer reads it as a route'],
 ]);
 
 /** Flags that make a listed command no route: each opens a folder the caller names and prints from it (C4). */

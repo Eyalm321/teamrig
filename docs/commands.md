@@ -1062,6 +1062,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   secrets file <file>   a whole file no git hook scans (a fixture, an eval scenario), by the shapes the
       read-time redactor uses, a secret variable's value included; a secret is REFUSED, exit 2, named by line
       and shape, never by value
+  public-text check [<file>]   the private text a file, or stdin, holds before it goes to a public place:
+      the owner's publicText words, the team's session names, task ids and private shapes (a home path, an
+      email, an IP), each named by kind and line:column, never by text; exit 1 on a hit
   stamp commit <file>   for git's commit-msg hook: adds Made-with: teamrig <version> and, in a session,
       Made-by naming its program, model and effort to the commit message; commits.stamp false leaves it as written
   worktree add <branch> | --task <T id> [--type <branch type>] [--repo <name>]   makes a session's new worktree the same way every time: fetches
