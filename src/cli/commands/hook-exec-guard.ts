@@ -88,8 +88,20 @@ async function publicTextEnvOf(runtime: CliRuntime, guard: GuardLoad): Promise<P
   return {
     words,
     visibility: (repo) => repoVisibility(repo, deps),
-    readFile: (path, dir) => runtime.files.read(resolve(dir ?? runtime.cwd, path)),
+    readFile: (path, dir) => cappedTextOf(runtime, resolve(dir ?? runtime.cwd, path)),
   };
+}
+
+/** The most of a named text file the check reads: well over the body gh itself sends, so a longer file is no gh text. */
+const TEXT_FILE_CAP = 1024 * 1024;
+
+/**
+ * A named text file's content, read only from a regular file and only up to the cap, so a pipe, a device or a huge
+ * file the line names cannot hold the hook; a file past the cap reads as one the check cannot read.
+ */
+async function cappedTextOf(runtime: CliRuntime, path: string): Promise<string | undefined> {
+  const text = await runtime.files.readHead(path, TEXT_FILE_CAP + 1);
+  return text === undefined || Buffer.byteLength(text) > TEXT_FILE_CAP ? undefined : text;
 }
 
 /**
