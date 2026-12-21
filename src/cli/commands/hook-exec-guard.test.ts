@@ -40,3 +40,17 @@ describe("hook exec-guard: a gh write on the team's repositories", () => {
     assert.deepEqual((await guard(kit, 'gh issue close 7 -R someone/else')).stdout, []);
   });
 });
+
+describe('hook exec-guard: the public-text check reads a named file capped (#3599)', () => {
+  const ON = { ...TEAM, publicText: { enabled: true, words: ['bluefin'] } };
+
+  it('reads a regular file up to the cap, and counts a longer one as unreadable', async () => {
+    const kit = new CliHarness(ON);
+    await kit.files.write('/notes/small.md', 'about bluefin\n');
+    await kit.files.write('/notes/big.md', 'a'.repeat(1024 * 1024 + 1));
+    const small = (await guard(kit, 'gh issue comment 7 --body-file /notes/small.md')).stdout.join('\n');
+    assert.match(small, /--body-file holds owner word at 1:7/);
+    const big = (await guard(kit, 'gh issue comment 7 --body-file /notes/big.md')).stdout.join('\n');
+    assert.match(big, /--body-file names a file the check cannot read/);
+  });
+});
