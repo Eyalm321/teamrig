@@ -16,6 +16,12 @@ export const PRIVATE_KEEP_MS = 3_600_000;
 /** How long the lookup waits for the host: the guard's hook runs within 15 s, with other guards beside it. */
 export const LOOKUP_TIMEOUT_MS = 2_000;
 
+/**
+ * How long one line's lookups may take together: they run at once, so this is one lookup's wait plus the cache read,
+ * however many writes the line holds.
+ */
+export const LINE_LOOKUP_MS = 2_500;
+
 /** The kept "private" answers: each repository (`owner/name`, lowercase) to the time, in epoch ms, it is kept until. */
 export interface VisibilityCache {
   read(): Readonly<Record<string, number>> | Promise<Readonly<Record<string, number>>>;

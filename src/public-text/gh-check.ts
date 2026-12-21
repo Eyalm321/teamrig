@@ -3,7 +3,7 @@ import { ghCallOf, mayBeGhCall } from '../hooks/gh-writes.ts';
 import type { LineRuns } from '../package-guard/programs.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghTextsOf, type GhText } from './gh-text.ts';
-import type { Visibility } from './visibility.ts';
+import { LINE_LOOKUP_MS, type Visibility } from './visibility.ts';
 import { hitLabel, publicTextHits, type PublicWords } from './words.ts';
 
 /**
@@ -21,6 +21,8 @@ export interface PublicTextEnv {
   readonly visibility: (repo: string) => Promise<Visibility>;
   /** A file's text, read at call time, `path` taken from `dir` when relative; undefined when it cannot be read. */
   readonly readFile: (path: string, dir: string | undefined) => string | undefined | Promise<string | undefined>;
+  /** How long the line's lookups may take together; LINE_LOOKUP_MS unless a spec sets it. */
+  readonly lookupMs?: number;
 }
 
 /** What a warning tells the session to do instead. */
@@ -74,8 +76,18 @@ async function findingOf(text: GhText, dir: string | undefined, env: PublicTextE
   return hits.length === 0 ? undefined : `${text.source} holds ${hits.map(hitLabel).join(', ')}`;
 }
 
-/** The warning for one gh write, or undefined when it sends nothing private to a public repository. */
-async function warningOf(args: readonly ShellWord[], dir: string | undefined, opaque: boolean, ghEnv: GhWriteEnv, doubt: boolean, env: PublicTextEnv): Promise<string | undefined> {
+/** A gh write that sends private or unreadable text, before its destination's visibility is known. */
+interface Finding {
+  readonly label: string;
+  readonly destination: Destination;
+  readonly findings: readonly string[];
+}
+
+/**
+ * What one gh write sends that the check flags, or undefined when it sends nothing flagged. The text is read first,
+ * so a write of clean text never asks the host anything.
+ */
+async function findingsOf(args: readonly ShellWord[], dir: string | undefined, opaque: boolean, ghEnv: GhWriteEnv, doubt: boolean, env: PublicTextEnv): Promise<Finding | undefined> {
   const texts = ghTextsOf(args);
   if (texts.length === 0) {
     return undefined;
@@ -84,15 +96,47 @@ async function warningOf(args: readonly ShellWord[], dir: string | undefined, op
   if (destination === undefined) {
     return undefined;
   }
-  if (destination.kind === 'repo' && (await env.visibility(destination.repo)) === 'private') {
-    return undefined;
-  }
   const findings = (await Promise.all(texts.map((text) => findingOf(text, dir, env)))).filter((finding) => finding !== undefined);
-  if (findings.length === 0) {
-    return undefined;
+  return findings.length === 0 ? undefined : { label: labelOf(args, env.words), destination, findings };
+}
+
+/**
+ * Each repository's visibility, all asked at once under one deadline for the line, so a line of many writes waits no
+ * longer than one: the guards share the hook's time. A repository with no answer by then, or whose lookup throws, is
+ * left out, which counts as public.
+ */
+async function visibilitiesOf(repos: readonly string[], env: PublicTextEnv): Promise<ReadonlyMap<string, Visibility>> {
+  const answers = new Map<string, Visibility>();
+  if (repos.length === 0) {
+    return answers;
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, env.lookupMs ?? LINE_LOOKUP_MS);
+  });
+  const lookups = Promise.all(
+    repos.map(async (repo) => {
+      try {
+        answers.set(repo, await env.visibility(repo));
+      } catch {
+        // No answer counts as public.
+      }
+    }),
+  );
+  try {
+    await Promise.race([lookups, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+  // A copy: an answer that comes after the deadline does not count.
+  return new Map(answers);
+}
+
+/** The warning for a flagged write. */
+function warningOf(finding: Finding): string {
+  const { destination } = finding;
   const where = destination.kind === 'repo' ? `${destination.repo}, a public repository` : `a repository the check cannot place (${destination.why}), so it counts as public`;
-  return `teamrig public-text check (warn only): \`${labelOf(args, env.words)}\` sends text to ${where}: ${findings.join('; ')}. ${ROUTE}`;
+  return `teamrig public-text check (warn only): \`${finding.label}\` sends text to ${where}: ${finding.findings.join('; ')}. ${ROUTE}`;
 }
 
 /**
@@ -119,12 +163,8 @@ export async function publicTextWarnings(runs: LineRuns, ghEnv: GhWriteEnv, env:
     return [];
   }
   const doubt = placementInDoubt(runs);
-  const warnings: string[] = [];
-  for (const { args, dir, opaque } of calls) {
-    const warning = await warningOf(args, dir, opaque, ghEnv, doubt, env);
-    if (warning !== undefined) {
-      warnings.push(warning);
-    }
-  }
-  return warnings;
+  const flagged = (await Promise.all(calls.map(({ args, dir, opaque }) => findingsOf(args, dir, opaque, ghEnv, doubt, env)))).filter((finding) => finding !== undefined);
+  const repos = [...new Set(flagged.flatMap(({ destination }) => (destination.kind === 'repo' ? [destination.repo] : [])))];
+  const visibility = await visibilitiesOf(repos, env);
+  return flagged.filter(({ destination }) => destination.kind !== 'repo' || visibility.get(destination.repo) !== 'private').map(warningOf);
 }
