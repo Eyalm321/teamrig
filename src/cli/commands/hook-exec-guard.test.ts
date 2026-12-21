@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { bash, CliHarness, decisionOf, reasonOf, RENAMES_PATH, TEAM, type CliResult } from '../../testing/cli-harness.ts';
+import { join } from 'node:path';
+import { bash, CliHarness, decisionOf, reasonOf, RENAMES_PATH, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 
 const ALPHA = { TEAMRIG_SESSION: 'alpha' };
@@ -52,5 +53,12 @@ describe('hook exec-guard: the public-text check reads a named file capped (#359
     assert.match(small, /--body-file holds owner word at 1:7/);
     const big = (await guard(kit, 'gh issue comment 7 --body-file /notes/big.md')).stdout.join('\n');
     assert.match(big, /--body-file names a file the check cannot read/);
+  });
+
+  it("answers from a kept private answer in the team's state, reading only its number entries, with no lookup", async () => {
+    const kit = new CliHarness(ON);
+    const until = kit.clock.now() + 30 * 60_000;
+    await kit.files.write(join(TEAM_HOME, 'state', 'public-text-visibility.json'), `${JSON.stringify({ 'acme/notes': until, 'acme/web': 'private' })}\n`);
+    assert.deepEqual((await guard(kit, 'gh issue comment 7 --body bluefin -R acme/notes')).stdout, []);
   });
 });
