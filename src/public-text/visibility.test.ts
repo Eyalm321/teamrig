@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRIVATE_KEEP_MS, repoVisibility, type VisibilityAnswer, type VisibilityCache, type VisibilityDeps } from './visibility.ts';
+import { LINE_LOOKUP_MS, LOOKUP_TIMEOUT_MS, PRIVATE_KEEP_MS, repoVisibility, type VisibilityAnswer, type VisibilityCache, type VisibilityDeps } from './visibility.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -28,6 +28,14 @@ function deps(answer: VisibilityAnswer | Error, cache: VisibilityCache = memoryC
     },
   };
 }
+
+describe("the lookup deadlines: inside the hook's 15 s, beside the other guards (#3599 slice 1)", () => {
+  it("bounds a line at 2.5 s: one lookup's 2 s wait plus the cache read", () => {
+    assert.equal(LOOKUP_TIMEOUT_MS, 2_000);
+    assert.equal(LINE_LOOKUP_MS, 2_500);
+    assert.ok(LINE_LOOKUP_MS >= LOOKUP_TIMEOUT_MS && LINE_LOOKUP_MS < 15_000);
+  });
+});
 
 describe('repoVisibility: never fails open (#3599 slice 1, condition 4)', () => {
   it('counts only a "private" answer as private, and keeps it for an hour', async () => {
