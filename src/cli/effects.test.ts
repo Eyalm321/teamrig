@@ -204,6 +204,7 @@ const EXPECTED = {
   'secrets message': 'read',
   'secrets file': 'read',
   'secrets pushed': 'read',
+  'public-text check': 'read',
   'worktree add': 'write',
   'worktree remove': 'write',
   'branch prune': 'write',

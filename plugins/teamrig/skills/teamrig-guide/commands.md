@@ -8500,6 +8500,32 @@ printf '%s\n' "$updates" | teamrig secrets pushed "$1" || exit 1
 printf '%s\n' "$updates" | git lfs pre-push "$@"
 ```
 
+### teamrig public-text check
+
+Reads a file, or stdin with no file (or `-`), for the private text it holds before it goes to a public place: the
+owner's `publicText.words` (whole words, any case, less `publicText.allow`), the team's session names as a post
+could name them, task ids, and the private shapes (a home path, an email, an IP, an internal host name). It reads the
+same list as the exec guard's public-text check, found from the folder as the guards find their team; outside a team
+it reads task ids and the shapes alone. Each hit is named by its kind and line:column, never by its text, so the
+output never repeats what it keeps out. Exit 1 on a hit, else 0.
+
+Flags: none.
+
+Example, with the owner's word `Bluefin Labs` in `publicText.words`:
+
+```sh
+teamrig public-text check reply.md
+```
+
+Output:
+
+```text
+FOUND 2 private match(es) in /work/app/reply.md, named by kind and place, never by text:
+  owner word at 1:11
+  task id at 2:10
+Fix: reword each, or post it to the team's private tracker instead.
+```
+
 ### teamrig stamp commit
 
 For a git commit-msg hook: adds teamrig's stamp to the commit message file, in git's trailer block. `Made-with: teamrig

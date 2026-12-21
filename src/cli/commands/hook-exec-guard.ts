@@ -1,14 +1,13 @@
 import { join, resolve } from 'node:path';
-import { repoVisibilityLookup, teamReposOf } from '../../composition/repo-visibility.ts';
+import { repoVisibilityLookup } from '../../composition/repo-visibility.ts';
 import { isRecord } from '../../core/guards.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { fetchHttpClient } from '../../core/http.ts';
 import { query } from '../../core/git-run.ts';
 import type { PublicTextEnv } from '../../public-text/gh-check.ts';
 import { LOOKUP_TIMEOUT_MS, repoVisibility, type VisibilityDeps } from '../../public-text/visibility.ts';
-import { publicWordsOf } from '../../public-text/words.ts';
 import { ghChildEnvOf, ghConfigDirOf, inertCommandOf } from '../gh-child.ts';
-import { rosterOf } from '../kit.ts';
+import { teamPublicWordsOf } from '../public-words.ts';
 import { checkClient, clientRootOf } from '../../exec/client-integrity.ts';
 import { ClientInstalls, ShellPathSearch } from '../../exec/client-launch.ts';
 import { execGuardReply } from '../../hooks/exec-guard.ts';
@@ -74,12 +73,7 @@ async function publicTextEnvOf(runtime: CliRuntime, guard: GuardLoad): Promise<P
     return undefined;
   }
   const { config } = load;
-  const roster = await rosterOf(runtime, kit, config);
-  const words = publicWordsOf(
-    roster.ids.map((id) => ({ id, name: roster.nameOf(id) })),
-    teamReposOf(config),
-    config.publicText,
-  );
+  const words = await teamPublicWordsOf(runtime, kit, config);
   const configDir = ghConfigDirOf(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
   const childEnv = ghChildEnvOf(runtime.env, { configDir, inert: inertCommandOf(runtime.self.node) });
   const cacheFile = join(kit.paths.state, VISIBILITY_FILE);
