@@ -456,12 +456,12 @@ export type ContextInput = Pick<DoctorInput, 'contextFiles' | 'sessionLists'>;
 
 function contextFindings({ contextFiles: { read, budgets } }: ContextInput): ContextFinding[] {
   const instructionFiles = read.claudeMd;
-  const claudeMdChars = instructionFiles.reduce((sum, file) => sum + file.chars, 0);
-  const claudeMd = instructionFiles.map((file) => `${file.path} ${count(file.chars)}`).join(', ');
+  const instructionChars = instructionFiles.reduce((sum, file) => sum + file.chars, 0);
+  const instructionSizes = instructionFiles.map((file) => `${file.path} ${count(file.chars)}`).join(', ');
   const memory = read.memoryIndex;
   const skills = `skill listing (${read.skills.count} skills in ${read.skills.folders.join(', ')})`;
   return [
-    ...sizeFinding(`CLAUDE.md files (${claudeMd})`, claudeMdChars, budgets.maxClaudeMdChars, 'maxClaudeMdChars', 'move how-tos into skills and facts into memory files', instructionFiles.map((file) => file.path)),
+    ...sizeFinding(`CLAUDE.md files (${instructionSizes})`, instructionChars, budgets.maxClaudeMdChars, 'maxClaudeMdChars', 'move how-tos into skills and facts into memory files', instructionFiles.map((file) => file.path)),
     ...(memory === undefined
       ? []
       : sizeFinding(`memory index ${memory.path}`, memory.chars, budgets.maxMemoryIndexChars, 'maxMemoryIndexChars', 'keep one short line per memory and its detail in the memory file', [memory.path])),
