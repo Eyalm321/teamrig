@@ -116,7 +116,8 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
         // The ask only makes a line wake its receiver: the line is the record, and reaches a team with wakes off at its next prompt.
         const now = runtime.clock.now();
         const secrets = new SecretScanner(config.register.secretPatterns);
-        const problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, secrets, { to: id, from: KIT_NAME, text: prompt, now: new Date(now) });
+        // The refresh is already taken here: a line that cannot be written is said, never thrown, so the run still logs its clear.
+        const problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, secrets, { to: id, from: KIT_NAME, text: prompt, now: new Date(now) }).catch(errorMessage);
         if (problem !== undefined) {
           runtime.out.stderr(`WARN the wake line to ${name} was not written: ${problem}`);
           return;
