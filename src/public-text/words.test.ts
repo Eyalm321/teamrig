@@ -28,6 +28,12 @@ describe('publicTextHits: one list for every public-text check (#3599)', () => {
     assert.deepEqual(kinds('acme-lead signed off'), ['session name']);
   });
 
+  it('never finds a session word inside a longer token', () => {
+    assert.deepEqual(kinds('the web-devs list'), []);
+    assert.deepEqual(kinds('see web-dev_old and xweb-dev'), []);
+    assert.deepEqual(kinds('the acme-web-devs team'), []);
+  });
+
   it('leaves a short session word of plain letters alone, so common words never trip it', () => {
     const short = publicWordsOf([{ id: 'api', name: undefined }, { id: 'ui', name: 'ui' }], [], { words: [], allow: [] });
     assert.deepEqual(kinds('the api and the ui', short), []);

@@ -40,7 +40,7 @@ export async function githubVisibility(http: HttpClient, repo: string, key: stri
 }
 
 /** The lookup over the team's saved keys: a repository's own key, else its owner's, else none. */
-export function githubVisibilityLookup(tokens: RepoTokens, http: HttpClient): (repo: string) => Promise<GithubVisibility> {
+export function githubVisibilityLookup(tokens: Pick<RepoTokens, 'accessFor'>, http: HttpClient): (repo: string) => Promise<GithubVisibility> {
   return async (repo) => {
     const access = await tokens.accessFor(repo);
     return await githubVisibility(http, repo, access instanceof NoAccessError ? undefined : access.env['GH_TOKEN']);

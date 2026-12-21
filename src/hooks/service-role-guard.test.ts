@@ -479,6 +479,9 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, exec: undefined })), ['exec']);
     assert.deepEqual(changedGatedKeys(undefined, 'not json'), []);
     assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'serviceRoles'));
+    // The owner's private words and the check's switch are the owner's to change (#3599 condition 6).
+    assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'publicText'));
+    assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], publicText: { enabled: false, words: [], allow: [] } })), ['publicText']);
   });
 
   it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {

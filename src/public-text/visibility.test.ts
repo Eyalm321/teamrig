@@ -58,6 +58,22 @@ describe('repoVisibility: never fails open (#3599 slice 1, condition 4)', () => 
     assert.deepEqual(asked, ['acme/web']);
   });
 
+  it('keeps a "private" answer one hour, no more: one kept 61 minutes is asked again', async () => {
+    assert.equal(PRIVATE_KEEP_MS, 3_600_000);
+    let now = NOW;
+    const asked: string[] = [];
+    const cache = memoryCache();
+    const clocked: VisibilityDeps = { ...deps('private', cache, asked), now: () => now };
+    assert.equal(await repoVisibility('acme/web', clocked), 'private');
+    assert.deepEqual(cache.entries, { 'acme/web': NOW + 3_600_000 });
+    now = NOW + 59 * 60_000;
+    assert.equal(await repoVisibility('acme/web', clocked), 'private');
+    assert.deepEqual(asked, ['acme/web']);
+    now = NOW + 61 * 60_000;
+    assert.equal(await repoVisibility('acme/web', clocked), 'private');
+    assert.deepEqual(asked, ['acme/web', 'acme/web']);
+  });
+
   it('distrusts a kept time more than an hour ahead, which the check never writes', async () => {
     const asked: string[] = [];
     const cache = memoryCache({ 'acme/web': NOW + PRIVATE_KEEP_MS + 1 });
