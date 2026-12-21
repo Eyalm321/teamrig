@@ -60,6 +60,8 @@ export const CONFIG_LIMITS = {
   secretPaths: { maxItems: 32, maxLength: 200 },
   secretEnvNames: { maxItems: 16, maxLength: 120 },
   secretCommands: { maxItems: 16, maxLength: 200 },
+  publicTextWords: { maxItems: 64, maxLength: 120 },
+  publicTextAllow: { maxItems: 64, maxLength: 120 },
   dbWriteEntrypoints: { maxItems: 32 },
   dbWritePrograms: { maxItems: 16 },
   dbWriteNodeClients: { maxItems: 16 },

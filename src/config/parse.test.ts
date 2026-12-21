@@ -2171,6 +2171,19 @@ describe('parseConfig', () => {
     assert.deepEqual(bad.config.secretGuard, none);
   });
 
+  it('reads the public-text check, off with no words until the team sets it (#3599)', () => {
+    const none = { enabled: false, words: [], allow: [] };
+    assert.deepEqual(parseConfig(ROSTER).config.publicText, none);
+    const own = { enabled: true, words: ['bluefin', 'north wing'], allow: ['Bluefin Docs'] };
+    const set = parseConfig({ ...ROSTER, publicText: own });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.publicText, own);
+    const bad = parseConfig({ ...ROSTER, publicText: { enabled: 'yes', words: ['  ', 'x'.repeat(121)], allow: ['-'] } });
+    assert.deepEqual(paths(bad.issues), ['publicText.enabled', 'publicText.words[0]', 'publicText.words[1]', 'publicText.allow[0]']);
+    assert.match(bad.issues.find(({ path }) => path === 'publicText.allow[0]')?.message ?? '', /letter or digit/);
+    assert.deepEqual(bad.config.publicText, none);
+  });
+
   it('reads the read-only shell hook, off and trusting no prefix by default', () => {
     assert.deepEqual(parseConfig(ROSTER).config.readonlyShell, { enabled: false, allowPrefixes: [] });
     const allowPrefixes = ['npx tsc --noEmit', 'npx jest', '@scope/tool run', 'node --test=x'];

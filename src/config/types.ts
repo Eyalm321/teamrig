@@ -462,6 +462,20 @@ export interface SecretGuardConfig {
 }
 
 /**
+ * The public-text check on raw gh writes (#3599, public-text/gh-check.ts): a gh call that sends text to a public
+ * repository is read for the team's private words, and the exec guard warns with each hit's kind and place. The words
+ * are the owner's, so the whole key is owner-gated.
+ */
+export interface PublicTextConfig {
+  /** Whether the exec guard runs the check; off by default in this first, warn-only release. */
+  readonly enabled: boolean;
+  /** Words or phrases no public text may hold besides session names and task ids, matched as whole words, any case. */
+  readonly words: readonly string[];
+  /** Exact texts a hit may be and still pass, any case: a project name the host shows anyway. */
+  readonly allow: readonly string[];
+}
+
+/**
  * A call that would print a secret: a secret file's content (`cat .env`, `Get-Content ~/.npmrc`, the Read tool), the
  * whole environment (`env`, `printenv`, `Get-ChildItem Env:`), a secret variable (`echo $GITHUB_TOKEN`), a
  * Kubernetes secret's data or a dump command's output (`kubectl config view --raw`), and a shell line that reads a saved
@@ -2349,6 +2363,8 @@ export interface KitConfig {
   readonly prompts: PromptsConfig;
   /** Refuses a call that would print a secret file, the environment or a secret variable, or whose line holds a secret as text (hook-secret-guard). */
   readonly secretGuard: SecretGuardConfig;
+  /** Warns when a raw gh write sends the team's private words to a public repository (exec guard, #3599). */
+  readonly publicText: PublicTextConfig;
   /** Asks before a call that writes to a database by hand (hook-db-write-guard). */
   readonly dbWriteGuard: DbWriteGuardConfig;
   readonly commits: CommitsConfig;
