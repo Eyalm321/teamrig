@@ -1,4 +1,4 @@
-import { flagOf } from '../hooks/gh-writes.ts';
+import { flagOf, ghCommandSlotOf } from '../hooks/gh-writes.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 
 /**
@@ -50,6 +50,32 @@ const BUILT_BY_GH: ReadonlyMap<string, ReadonlyMap<string, { readonly source: st
   ],
   ['release create', new Map([['--notes-from-tag', { source: '--notes-from-tag', why: "gh builds it from the tag's message" }]])],
 ]);
+
+/** Every long switch of BUILT_BY_GH, for a call whose command the check cannot tell. */
+const BUILT_ANY: ReadonlyMap<string, { readonly source: string; readonly why: string }> = new Map(
+  [...BUILT_BY_GH.values()].flatMap((switches) => [...switches].filter(([name]) => name.startsWith('--'))),
+);
+
+/**
+ * The switches by which the call `words` (after `gh`) has gh build its text: its command found as gh finds it, past a
+ * `-R`/`--repo` before it (gh-writes.ts `ghCommandSlotOf`), with `new`, gh's alias of `create`, read as `create`. A
+ * command the check cannot tell gets every long switch, since `-f` means something else elsewhere.
+ */
+function builtSwitchesOf(words: readonly ShellWord[]): ReadonlyMap<string, { readonly source: string; readonly why: string }> | undefined {
+  const group = words[0];
+  if (group === undefined) {
+    return undefined;
+  }
+  const slot = ghCommandSlotOf(words.slice(1));
+  if (slot.kind === 'help') {
+    return undefined;
+  }
+  if (slot.kind === 'unread' || group.dynamic || slot.command?.dynamic === true) {
+    return BUILT_ANY;
+  }
+  const command = slot.command?.text === 'new' ? 'create' : slot.command?.text;
+  return command === undefined ? undefined : BUILT_BY_GH.get(`${group.text} ${command}`);
+}
 
 /** `gh api`'s fields:`-f` takes its value as text; `-F` reads `@file` (and `@-`, stdin) as the file's text. */
 const API_RAW_FIELDS: ReadonlySet<string> = new Set(['-f', '--raw-field']);
@@ -136,7 +162,7 @@ export function ghTextsOf(words: readonly ShellWord[]): GhText[] {
     return apiTextsOf(words.slice(1));
   }
   const texts: GhText[] = [];
-  const built = BUILT_BY_GH.get(`${words[0]?.text ?? ''} ${words[1]?.text ?? ''}`);
+  const built = builtSwitchesOf(words);
   for (let index = 1; index < words.length; index += 1) {
     const word = words[index];
     if (word === undefined || !word.text.startsWith('-')) {

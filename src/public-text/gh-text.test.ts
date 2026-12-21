@@ -76,6 +76,30 @@ describe('ghTextsOf: every body source a gh call sends (#3599 slice 1, condition
     assert.deepEqual(ghTextsOf(words('issue', 'create', '-f')), []);
   });
 
+  it('finds the command as gh does: `new` for `create`, past a -R or --repo before it', () => {
+    for (const [call, source, why] of [
+      [words('pr', 'new', '--fill'), '--fill', 'gh builds it from the commits'],
+      [words('pr', 'new', '-f'), '--fill', 'gh builds it from the commits'],
+      [words('release', 'new', 'v1', '--notes-from-tag'), '--notes-from-tag', "gh builds it from the tag's message"],
+      [words('pr', '-R', 'acme/web', 'create', '--fill'), '--fill', 'gh builds it from the commits'],
+      [words('pr', '--repo=acme/web', 'create', '-f'), '--fill', 'gh builds it from the commits'],
+      [words('pr', '--repo', 'acme/web', 'new', '--fill-first'), '--fill-first', 'gh builds it from the first commit'],
+      [words('release', '-R', 'acme/web', 'create', 'v1', '--notes-from-tag'), '--notes-from-tag', "gh builds it from the tag's message"],
+    ] as const) {
+      assert.deepEqual(ghTextsOf(call), [{ kind: 'unreadable', source, why }], call.map((word) => word.text).join(' '));
+    }
+  });
+
+  it('names every long switch, and no short one, when the command is only known when it runs', () => {
+    for (const call of [words('pr', '-R', '$X', 'create', '--fill'), words('pr', '$CMD', '--fill'), words('$G', 'create', '--fill')]) {
+      assert.deepEqual(ghTextsOf(call), [{ kind: 'unreadable', source: '--fill', why: 'gh builds it from the commits' }], call.map((word) => word.text).join(' '));
+    }
+    // `-f` is `--fill` only for pr create, which the check cannot tell here.
+    assert.deepEqual(ghTextsOf(words('pr', '-R', '$X', 'create', '-f')), []);
+    // A help call sends nothing.
+    assert.deepEqual(ghTextsOf(words('pr', '--help', 'create', '--fill')), []);
+  });
+
   it('reads no flag past `--`, and no text from a call that sends none', () => {
     assert.deepEqual(ghTextsOf(words('issue', 'close', '7')), []);
     assert.deepEqual(ghTextsOf(words('issue', 'create', '--', '--body', 'x')), []);

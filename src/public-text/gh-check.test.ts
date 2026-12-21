@@ -78,6 +78,7 @@ describe('publicTextWarnings: each body source of a gh write to a public reposit
       ['gh api repos/acme/web/issues -F body=@-', '-F cannot be read (it is read from stdin)'],
       ['gh issue comment 7 --body "$(cat note.md)"', '--body cannot be read (it is built when the line runs)'],
       ['gh pr create --fill', '--fill cannot be read (gh builds it from the commits)'],
+      ['gh pr new --fill -R acme/web', '--fill cannot be read (gh builds it from the commits)'],
       ['gh release create v1 --notes-from-tag', "--notes-from-tag cannot be read (gh builds it from the tag's message)"],
     ] as const) {
       assert.ok((await one(line)).includes(finding), line);
