@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { bash, CliHarness, decisionOf, reasonOf, RENAMES_PATH, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 
@@ -47,8 +47,9 @@ describe('hook exec-guard: the public-text check reads a named file capped (#359
 
   it('reads a regular file up to the cap, and counts a longer one as unreadable', async () => {
     const kit = new CliHarness(ON);
-    await kit.files.write('/notes/small.md', 'about bluefin\n');
-    await kit.files.write('/notes/big.md', 'a'.repeat(1024 * 1024 + 1));
+    // The hook reads a named file at resolve(cwd, name): on Windows `/notes/x` is `D:\notes\x`, so the fixtures sit there too.
+    await kit.files.write(resolve('/notes/small.md'), 'about bluefin\n');
+    await kit.files.write(resolve('/notes/big.md'), 'a'.repeat(1024 * 1024 + 1));
     const small = (await guard(kit, 'gh issue comment 7 --body-file /notes/small.md')).stdout.join('\n');
     assert.match(small, /--body-file holds owner word at 1:7/);
     const big = (await guard(kit, 'gh issue comment 7 --body-file /notes/big.md')).stdout.join('\n');
