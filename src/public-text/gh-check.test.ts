@@ -122,15 +122,31 @@ describe('publicTextWarnings: the destination (#3599 slice 1, condition 2)', () 
     }
   });
 
-  it('asks visibility only for a call that sends text, and counts a failed lookup as public', async () => {
+  it('asks visibility only for a call that sends flagged text, and counts a failed lookup as public (condition 4)', async () => {
     const asked: string[] = [];
     const counting = env((repo) => {
       asked.push(repo);
       return Promise.resolve('public');
     });
     await warnings('gh issue close 7 -R acme/notes', GH, counting);
+    await warnings('gh issue comment 7 --body fine -R acme/web', GH, counting);
+    await warnings('gh pr comment 3 --body-file clean.md', GH, counting);
     assert.deepEqual(asked, []);
-    const failing = env(() => Promise.resolve('public'));
+    await warnings('gh issue comment 7 --body bluefin -R acme/web; gh issue comment 8 --body bluefin -R acme/web', GH, counting);
+    assert.deepEqual(asked, ['acme/web']);
+    const failing = env(() => Promise.reject(new Error('offline')));
     assert.equal((await warnings('gh issue comment 7 --body bluefin -R acme/notes', GH, failing)).length, 1);
+  });
+
+  it('bounds the whole line by one deadline, an unanswered lookup counting as public (conditions 4 and 8)', async () => {
+    const line = Array.from({ length: 8 }, (_, index) => `gh issue comment ${index + 1} --body bluefin -R acme/r${index}`).join('; ');
+    const slow = { ...env(() => new Promise<Visibility>((resolve) => setTimeout(() => resolve('private'), 500))), lookupMs: 100 };
+    const started = Date.now();
+    const found = await warnings(line, GH, slow);
+    const took = Date.now() - started;
+    assert.equal(found.length, 8);
+    assert.ok(took < 400, `8 writes took ${took} ms, past one deadline`);
+    const quick = { ...env(() => new Promise<Visibility>((resolve) => setTimeout(() => resolve('private'), 20))), lookupMs: 1_000 };
+    assert.deepEqual(await warnings(line, GH, quick), []);
   });
 });

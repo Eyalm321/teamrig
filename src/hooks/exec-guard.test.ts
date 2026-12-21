@@ -383,7 +383,8 @@ describe('execGuardReply', () => {
     }
     assert.equal(await execGuardOutput(bash('gh issue comment 7 --body fine -R someone/fork'), on), '');
     assert.equal(await execGuardOutput(bash('gh issue comment 7 --body bluefin -R someone/fork'), env()), '');
-    assert.deepEqual(asked, ['someone/fork', 'someone/fork', 'someone/fork']);
+    // Only the two writes with a finding ask the host: clean text, and a check that is off, ask nothing.
+    assert.deepEqual(asked, ['someone/fork', 'someone/fork']);
   });
 
   it('refuses a raw git worktree remove naming teamrig worktree remove, without reading the tab or checking a client (T4639)', async () => {
