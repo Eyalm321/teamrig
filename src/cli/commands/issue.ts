@@ -31,8 +31,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, teamWordsOf, type CheckedRepo, type Posted } from './team-repo.ts';
-import { voiceRefusal } from '../../issues/voice.ts';
+import { checkedRepo, hostsAfter, wordsRefusal, type CheckedRepo, type Posted } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -63,8 +62,7 @@ export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
   const followup = await followupOf(args.flags, runtime, checked.config);
   const scanner = new SecretScanner(checked.config.register.secretPatterns);
-  const words = teamWordsOf(checked);
-  const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? voiceRefusal('--followup', followup.title, words) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? voiceRefusal('--followup-body-file', followup.body, words))));
+  const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? wordsRefusal(checked, '--followup', followup.title) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? wordsRefusal(checked, '--followup-body-file', followup.body))));
   if (followupRefused !== undefined) {
     throw new RefusedError(followupRefused);
   }
@@ -555,7 +553,7 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (!text.ok) {
     throw new RefusedError(text.error);
   }
-  const titleRefused = voiceRefusal('--title', text.value.title, teamWordsOf(checked));
+  const titleRefused = wordsRefusal(checked, '--title', text.value.title);
   if (titleRefused !== undefined) {
     throw new RefusedError(titleRefused);
   }

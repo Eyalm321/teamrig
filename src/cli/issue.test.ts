@@ -908,6 +908,30 @@ describe('teamrig issue open (T4860)', () => {
     }
   });
 
+  it('refuses before any call a title or body that holds one of the owner\'s publicText words, naming its place, never the word, and lets a longer word that holds it pass', async () => {
+    const config: JsonRecord = { ...GITHUB_TEAM, publicText: { enabled: false, words: ['Bluefin Labs'], allow: [] } };
+    const refusals: ReadonlyArray<readonly [readonly string[], string, RegExp]> = [
+      [['issue', 'open', '--repo', 'acme/web', '--title', 'Seen at bluefin  labs', '--body-file', 'issue.md'], 'Steps.', /^REFUSED --title holds one of the owner's private words \(publicText\.words, owner word at 1:9\)/u],
+      [OPEN, 'Steps.\nAs Bluefin Labs saw it.', /^REFUSED --body-file holds one of the owner's private words \(publicText\.words, owner word at 2:4\)/u],
+    ];
+    for (const [argv, body, error] of refusals) {
+      const kit = new CliHarness(config);
+      await kit.files.write(BODY, body);
+      const gh = new FakeGh();
+      const refused = await kit.run([...argv], { ...AS_LEAD, gh });
+      const printed = [...refused.stdout, ...refused.stderr].join('\n');
+      assert.equal(refused.code, EXIT.refused, `${argv.join(' ')}\n${printed}`);
+      assert.match(printed, error, argv.join(' '));
+      assert.doesNotMatch(printed, /bluefin/iu);
+      assert.deepEqual(gh.ran, [], argv.join(' '));
+    }
+    const kit = new CliHarness(config);
+    await kit.files.write(BODY, 'Steps: run the Bluefin Labsmith CLI, then log in.');
+    const gh = new FakeGh().holds('acme/web', []);
+    const opened = await kit.run(OPEN, { ...AS_LEAD, gh });
+    assert.equal(opened.code, EXIT.ok, [...opened.stdout, ...opened.stderr].join('\n'));
+  });
+
   it('takes no positional: the issue it opens has no number yet', async () => {
     const kit = await openKit();
     const gh = new FakeGh();
