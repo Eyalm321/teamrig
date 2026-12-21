@@ -61,6 +61,21 @@ describe('ghTextsOf: every body source a gh call sends (#3599 slice 1, condition
     }
   });
 
+  it('names text gh builds when it runs as unreadable: pr create --fill and kin, release create --notes-from-tag', () => {
+    for (const [call, source, why] of [
+      [words('pr', 'create', '--fill'), '--fill', 'gh builds it from the commits'],
+      [words('pr', 'create', '-f'), '--fill', 'gh builds it from the commits'],
+      [words('pr', 'create', '--fill-first'), '--fill-first', 'gh builds it from the first commit'],
+      [words('pr', 'create', '--fill-verbose'), '--fill-verbose', 'gh builds it from the commits'],
+      [words('release', 'create', 'v1', '--notes-from-tag'), '--notes-from-tag', "gh builds it from the tag's message"],
+    ] as const) {
+      assert.deepEqual(ghTextsOf(call), [{ kind: 'unreadable', source, why }], call.map((word) => word.text).join(' '));
+    }
+    // `-f` is `--fill` for pr create only; elsewhere it is no text flag of gh's.
+    assert.deepEqual(ghTextsOf(words('pr', 'create', '--fill=false')), []);
+    assert.deepEqual(ghTextsOf(words('issue', 'create', '-f')), []);
+  });
+
   it('reads no flag past `--`, and no text from a call that sends none', () => {
     assert.deepEqual(ghTextsOf(words('issue', 'close', '7')), []);
     assert.deepEqual(ghTextsOf(words('issue', 'create', '--', '--body', 'x')), []);
