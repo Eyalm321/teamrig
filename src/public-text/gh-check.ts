@@ -20,7 +20,7 @@ export interface PublicTextEnv {
   /** Whether a repository (`owner/name`, lowercase) is public; never fails open (public-text/visibility.ts). */
   readonly visibility: (repo: string) => Promise<Visibility>;
   /** A file's text, read at call time, `path` taken from `dir` when relative; undefined when it cannot be read. */
-  readonly readFile: (path: string, dir: string | undefined) => string | undefined;
+  readonly readFile: (path: string, dir: string | undefined) => string | undefined | Promise<string | undefined>;
 }
 
 /** What a warning tells the session to do instead. */
@@ -57,11 +57,16 @@ function destinationOf(args: readonly ShellWord[], dir: string | undefined, env:
 }
 
 /** What one piece of text holds: its hits, or why it cannot be read. */
-function findingOf(text: GhText, dir: string | undefined, env: PublicTextEnv): string | undefined {
+async function findingOf(text: GhText, dir: string | undefined, env: PublicTextEnv): Promise<string | undefined> {
   if (text.kind === 'unreadable') {
     return `${text.source} cannot be read (${text.why}): write the text to a file and pass it with a file flag`;
   }
-  const body = text.kind === 'text' ? text.text : env.readFile(text.path, dir);
+  let body: string | undefined;
+  try {
+    body = text.kind === 'text' ? text.text : await env.readFile(text.path, dir);
+  } catch {
+    body = undefined;
+  }
   if (body === undefined) {
     return `${text.source} names a file the check cannot read`;
   }
@@ -82,7 +87,7 @@ async function warningOf(args: readonly ShellWord[], dir: string | undefined, op
   if (destination.kind === 'repo' && (await env.visibility(destination.repo)) === 'private') {
     return undefined;
   }
-  const findings = texts.flatMap((text) => findingOf(text, dir, env) ?? []);
+  const findings = (await Promise.all(texts.map((text) => findingOf(text, dir, env)))).filter((finding) => finding !== undefined);
   if (findings.length === 0) {
     return undefined;
   }

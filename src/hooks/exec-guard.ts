@@ -9,6 +9,7 @@ import type { HookEvent, HookReply, SessionVariables } from '../ports/host/index
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghReadRefusals } from './gh-read-refusals.ts';
 import { ghWriteRefusals, type GhWriteEnv } from './gh-write-refusals.ts';
+import { publicTextWarnings, type PublicTextEnv } from '../public-text/gh-check.ts';
 import { heldBack } from './permission.ts';
 import { rawGitHints, rawGitRefusals } from './raw-routes.ts';
 import { changesVariable } from './variable-change.ts';
@@ -131,6 +132,8 @@ export interface ExecGuardEnv {
   readonly checkClient: (root: string) => Promise<ClientCheck>;
   /** The team's GitHub repositories and where a raw `gh` write lands, for the check that refuses one there. */
   readonly ghWrites: GhWriteEnv;
+  /** The public-text check on raw gh writes (#3599), set only when the team's `publicText.enabled` is on. */
+  readonly publicText?: PublicTextEnv;
   /**
    * The variables every shipped host and the running one tell a session by. A line that changes a mark of an agent's
    * run is refused, as the checks kept for the person read the marks; one that changes a variable naming the session
@@ -659,7 +662,9 @@ function reachedWords(line: {
  * cannot read; and for each raw `gh` write on the team's GitHub repositories (`ghWriteRefusals`) and each raw `gh`
  * read on an owner of them, which runs on the team's saved key through `teamrig gh` (`ghReadRefusals`), and each raw
  * git call whose teamrig command does exactly what it means (`rawGitRefusals`, hooks/raw-routes.ts). A line it lets
- * through gets the teamrig command for each raw git call that has a partial one, as a hint; else nothing, so the
+ * through gets the teamrig command for each raw git call that has a partial one, as a hint, and, when the team turned
+ * the public-text check on, a warning for each raw gh write that sends private words to a public repository
+ * (public-text/gh-check.ts); else nothing, so the
  * normal permission flow decides. It checks each install a line's `teamrig exec`
  * calls start once, and reads the tab's session only for a line that holds a review, or a bind that names a session
  * or runs where the line changes one. The line is read in each text its shell may run (the call's `readings`), so a
@@ -716,8 +721,10 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     opaqueHook.length === 0 &&
     checkedBinds.length === 0 &&
     routeRefusals.length === 0;
+  // Warn only in this first release (#3599): the warnings ride on a reply that lets the line run, never on a refusal.
+  const hints = async (): Promise<string[]> => [...(env.publicText === undefined ? [] : await publicTextWarnings(runs, env.ghWrites, env.publicText)), ...rawGitHints(runs)];
   if (quiet && !unread && !fed && !foreign && cleared.length === 0) {
-    return hintReply(rawGitHints(runs));
+    return hintReply(await hints());
   }
   const reasons: string[] = [...(unread ? [UNREADABLE] : []), ...(fed ? [FED_SHELL] : []), ...(foreign ? [FOREIGN_SHELL] : []), ...cleared.map(markChangedRefusal)];
   reasons.push(...routeRefusals);
@@ -753,7 +760,7 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     reasons.push(...checkedBinds.map((call) => bindRefusalOf(call, identity, steered)).filter((reason) => reason !== undefined));
   }
   return reasons.length === 0
-    ? hintReply(rawGitHints(runs))
+    ? hintReply(await hints())
     : heldBack('deny', `teamrig exec guard: ${[...new Set(reasons)].join(' ')}`, [...new Set([...reachedWords({ calls, cleared, opaque, opaqueOwner, opaqueHook }), ...refusedRoots])]);
 }
 
