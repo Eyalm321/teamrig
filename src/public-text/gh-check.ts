@@ -92,11 +92,18 @@ async function warningOf(args: readonly ShellWord[], dir: string | undefined, op
     return undefined;
   }
   const where = destination.kind === 'repo' ? `${destination.repo}, a public repository` : `a repository the check cannot place (${destination.why}), so it counts as public`;
-  const what = args
-    .slice(0, 2)
-    .map((word) => word.text)
-    .join(' ');
-  return `teamrig public-text check (warn only): \`gh ${what}\` sends text to ${where}: ${findings.join('; ')}. ${ROUTE}`;
+  return `teamrig public-text check (warn only): \`${labelOf(args, env.words)}\` sends text to ${where}: ${findings.join('; ')}. ${ROUTE}`;
+}
+
+/**
+ * The call as a warning names it: its command words (`gh issue comment`, `gh api POST <endpoint>`), never a flag's
+ * value, since `gh api` takes its fields before the endpoint too. A label that would itself hold private text is cut
+ * to `gh`, so the warning never repeats what it warns of.
+ */
+function labelOf(args: readonly ShellWord[], words: PublicWords): string {
+  const call = ghCallOf(args);
+  const what = call.kind === 'read' ? 'gh' : call.what;
+  return publicTextHits(what, words).length === 0 ? what : 'gh';
 }
 
 /**

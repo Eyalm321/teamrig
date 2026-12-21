@@ -52,6 +52,26 @@ describe('publicTextWarnings: each body source of a gh write to a public reposit
     }
   });
 
+  it('labels the call by its command words, never by a field given before the endpoint (condition 5)', async () => {
+    for (const [line, label] of [
+      ['gh api --field=body=bluefin repos/acme/web/issues', '`gh api POST repos/acme/web/issues`'],
+      ['gh api -fbody=bluefin repos/acme/web/issues', '`gh api POST repos/acme/web/issues`'],
+      ['gh api --raw-field=body=bluefin repos/acme/web/issues', '`gh api POST repos/acme/web/issues`'],
+      ['gh api -f body=bluefin repos/acme/web/issues', '`gh api POST repos/acme/web/issues`'],
+      ['gh issue comment 7 --body bluefin', '`gh issue comment`'],
+    ] as const) {
+      const why = await one(line);
+      assert.ok(why.includes(label), `${line}: ${why}`);
+      assert.ok(!why.includes('bluefin'), `the warning repeats the text: ${why}`);
+    }
+  });
+
+  it('cuts a label that would hold private text to `gh`', async () => {
+    const why = await one('gh api -f body=bluefin orgs/bluefin/teams');
+    assert.ok(why.startsWith('teamrig public-text check (warn only): `gh` sends text to '), why);
+    assert.ok(!why.includes('bluefin'), why);
+  });
+
   it('warns that text from stdin or built when the line runs cannot be read', async () => {
     for (const [line, finding] of [
       ['gh issue comment 7 --body-file - < note.md', '--body-file cannot be read (it is read from stdin)'],
