@@ -98,6 +98,33 @@ describe('teamrig hook refresh-wake', () => {
     assert.ok(text.includes('lead: stop at the next step'), text);
   });
 
+  it('drafts and lists the case lines the handover names at a late take, and writes no second record for a line an earlier start captured (#2999)', async () => {
+    const kit = new CliHarness();
+    const store = storeOf(kit);
+    const cases = join(TEAM_HOME, 'cases');
+    const handover = (...lines: string[]): string => `## State\n\nx\n\n## Decisions and dead ends\n\n${lines.join('\n')}\n\n## Next steps\n\n1. y\n`;
+    const parser = '- decision: Keep the old parser (T1)';
+    // The earlier start: the SessionStart hook took its refresh in time and wrote the first line's record.
+    await kit.files.write(HANDOVER, handover(parser));
+    await store.setState('alpha', ready(kit));
+    assert.equal((await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear') })).code, EXIT.ok);
+    const first = await kit.files.list(cases);
+    assert.equal(first.filter((name) => name.endsWith('-keep-the-old-parser.md')).length, 1, first.join(', '));
+
+    // The next refresh keeps that line and names one more; its SessionStart hook never took it.
+    kit.clock.advance(60_000);
+    await kit.files.write(HANDOVER, handover(parser, '- dead-end: Retrying hid the lock'));
+    await store.setState('alpha', ready(kit));
+    assert.equal((await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear') })).code, EXIT.wake);
+    const text = (await kit.files.read(join(TEAM_HOME, 'handover', 'alpha.start.md'))) ?? '';
+    assert.ok(text.includes('Your handover named 1 decision(s) and dead end(s); each is a draft case record now.'), text);
+    assert.match(text, /^- C\d+ \(dead-end\) Retrying hid the lock$/m);
+    assert.match(text, /^\(1 line\(s\) under ## Decisions and dead ends were captured at an earlier start already: C\d+\)$/m);
+    const names = await kit.files.list(cases);
+    assert.equal(names.filter((name) => name.endsWith('-keep-the-old-parser.md')).length, 1, names.join(', '));
+    assert.equal(names.filter((name) => name.endsWith('-retrying-hid-the-lock.md')).length, 1, names.join(', '));
+  });
+
   it("wakes nothing at the end of its wait when the restart's runner holds the late take", async () => {
     const kit = new CliHarness();
     const store = storeOf(kit);
