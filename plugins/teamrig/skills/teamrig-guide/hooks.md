@@ -1050,9 +1050,10 @@ check (`issue open`, `issue reply`) refuses the owner's words from it too. A rep
 public unless the code host says it is private, asked with the saved key and no prompt, within 2 s; a "private" answer is
 kept for an hour in the team's state folder, and an error, a timeout or a repository it cannot place counts as
 public. Text it cannot read before the call (stdin, a word only known when it runs) is warned about as unread. In
-this first release a hit only warns: the call runs, and the warning names each hit by kind and place, never by
-text, with the routes to take (reword it, or post it to the team's private tracker). It is no refusal, so a line
-the guard refuses for another reason is refused as before.
+this first release a hit only warns: the call runs, and the warning names the first 10 hits of each text by kind and
+place, never by text, and counts the rest (`teamrig public-text check` lists every one), with the routes to take
+(reword it, or post it to the team's private tracker). It is no refusal, so a line the guard refuses for another
+reason is refused as before.
 
 Each raw git call teamrig has a command for, and what the guard does with it (the raw writes on the team's
 repositories are above). A call whose teamrig command does only part of what it may mean passes, and the guard hands

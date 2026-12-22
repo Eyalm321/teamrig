@@ -52,6 +52,13 @@ describe('publicTextWarnings: each body source of a gh write to a public reposit
     }
   });
 
+  it('names the first ten hits of each text and counts the rest, so a warning stays short', async () => {
+    const why = await one(`gh issue create --title "${'T900007 '.repeat(11)}" --body "${'bluefin '.repeat(300)}"`);
+    assert.ok(why.includes('--title holds task id at 1:1, '), why);
+    assert.ok(why.includes('task id at 1:73, and 1 more; --body holds owner word at 1:1, '), why);
+    assert.ok(why.includes('owner word at 1:73, and 290 more. '), why);
+  });
+
   it('labels the call by its command words, never by a field given before the endpoint (condition 5)', async () => {
     for (const [line, label] of [
       ['gh api --field=body=bluefin repos/acme/web/issues', '`gh api POST repos/acme/web/issues`'],
