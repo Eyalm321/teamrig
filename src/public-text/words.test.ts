@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hitLabel, ownerWordRefusal, publicTextHits, publicWordsOf, type PublicWords } from './words.ts';
+import { performance } from 'node:perf_hooks';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
+import { hitLabel, hitList, ownerWordRefusal, publicTextHits, publicWordsOf, type PublicWords } from './words.ts';
 
 /** A team with a session `web-dev` named `acme-web-dev` and a lead whose id is plain letters, and the owner's word `bluefin`. */
 const WORDS: PublicWords = publicWordsOf(
@@ -64,6 +66,48 @@ describe('publicTextHits: one list for every public-text check (#3599)', () => {
     ]);
     assert.equal(hits.map(hitLabel).join(', '), 'owner word at 2:3, task id at 2:15');
     assert.ok(!JSON.stringify(hits).includes('bluefin'));
+  });
+
+  it('places hits at a line start, past empty lines, and after a phrase that spans two lines', () => {
+    assert.deepEqual(publicTextHits('T900007\n\nbluefin T900008\n', WORDS).map(hitLabel), ['task id at 1:1', 'owner word at 3:1', 'task id at 3:9']);
+    assert.deepEqual(publicTextHits('a night\n owl and T900007', WORDS).map(hitLabel), ['owner word at 1:3', 'task id at 2:10']);
+  });
+});
+
+describe('publicTextHits: a long text is read inside the guard’s time (#3599)', () => {
+  it('grows linearly with a text of dense hits, and reads 1 MiB of them in under half the 12 s a guard has', () => {
+    // Growth first: it starts small, so a read quadratic in the hits fails here in seconds, before the 1 MiB one. The
+    // base keeps the small read at milliseconds once the code is warm: below that, the ratio is mostly noise.
+    for (const each of ['T900007 bluefin ', 'T900007 bluefin\n']) {
+      assertGrowsLinearly(JSON.stringify(each), (count) => each.repeat(count), (text) => void publicTextHits(text, WORDS), { base: 1_500 });
+    }
+    const unit = 'T900007 bluefin\n';
+    const count = Math.ceil((1024 * 1024) / unit.length);
+    const text = unit.repeat(count);
+    let fastest = Number.POSITIVE_INFINITY;
+    // A pause on a loaded host only costs another try.
+    for (let attempt = 0; attempt < 3 && fastest >= 6_000; attempt += 1) {
+      const started = performance.now();
+      const hits = publicTextHits(text, WORDS);
+      fastest = Math.min(fastest, performance.now() - started);
+      assert.equal(hits.length, count * 2);
+      assert.deepEqual(hits.at(-1), { kind: 'owner word', line: count, column: 9 });
+    }
+    assert.ok(fastest < 6_000, `1 MiB took ${fastest.toFixed(0)} ms`);
+  });
+});
+
+describe('hitList: a warning names the first hits and counts the rest (#3599)', () => {
+  const list = (count: number): string => hitList(publicTextHits('T900007\n'.repeat(count), WORDS));
+
+  it('names every hit up to ten', () => {
+    assert.equal(list(2), 'task id at 1:1, task id at 2:1');
+    assert.ok(list(10).endsWith('task id at 9:1, task id at 10:1'));
+  });
+
+  it('names ten and says how many more there are', () => {
+    assert.ok(list(11).endsWith('task id at 10:1, and 1 more'), list(11));
+    assert.ok(list(250).endsWith('task id at 10:1, and 240 more'), list(250));
   });
 });
 

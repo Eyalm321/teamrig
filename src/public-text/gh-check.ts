@@ -4,7 +4,7 @@ import type { LineRuns } from '../package-guard/programs.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghTextsOf, type GhText } from './gh-text.ts';
 import { LINE_LOOKUP_MS, type Visibility } from './visibility.ts';
-import { hitLabel, publicTextHits, type PublicWords } from './words.ts';
+import { hitList, publicTextHits, type PublicWords } from './words.ts';
 
 /**
  * The public-text check on raw gh calls (#3599 slice 1), run by the exec guard on the line it already reads: for each
@@ -73,7 +73,7 @@ async function findingOf(text: GhText, dir: string | undefined, env: PublicTextE
     return `${text.source} names a file the check cannot read`;
   }
   const hits = publicTextHits(body, env.words);
-  return hits.length === 0 ? undefined : `${text.source} holds ${hits.map(hitLabel).join(', ')}`;
+  return hits.length === 0 ? undefined : `${text.source} holds ${hitList(hits)}`;
 }
 
 /** A gh write that sends private or unreadable text, before its destination's visibility is known. */

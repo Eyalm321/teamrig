@@ -61,16 +61,34 @@ function wholeWords(phrase: string): RegExp {
 /** A session word as a token: letters, digits, `-` and `_` (issues/voice.ts reads tokens the same way). */
 const TOKEN = /[A-Za-z0-9_-]+/gu;
 
-/** The line and column, each from 1, of `index` in `text`. */
-function placeOf(text: string, index: number): { readonly line: number; readonly column: number } {
-  const before = text.slice(0, index);
-  const lineStart = before.lastIndexOf('\n') + 1;
-  return { line: before.split('\n').length, column: index - lineStart + 1 };
+/** A match before its place is known: where it starts in the text, and what it matched. */
+interface Match {
+  readonly kind: PublicTextKind;
+  readonly index: number;
+  readonly text: string;
+}
+
+/**
+ * Each match with its line and column, for `matches` in the order they appear. The text is walked once for all of
+ * them, so the cost grows with the text, never with matches times text: the check runs inside a guard's time limit.
+ */
+function placed(text: string, matches: readonly Match[]): PublicTextHit[] {
+  let line = 1;
+  let lineStart = 0;
+  let lineEnd = text.indexOf('\n');
+  return matches.map(({ kind, index }) => {
+    while (lineEnd !== -1 && lineEnd < index) {
+      line += 1;
+      lineStart = lineEnd + 1;
+      lineEnd = text.indexOf('\n', lineStart);
+    }
+    return { kind, line, column: index - lineStart + 1 };
+  });
 }
 
 /** Every private match in `text`, in the order they appear, less those `allow` names. */
 export function publicTextHits(text: string, words: PublicWords): PublicTextHit[] {
-  const found: { readonly kind: PublicTextKind; readonly index: number; readonly text: string }[] = [];
+  const found: Match[] = [];
   for (const word of words.owner) {
     for (const match of text.matchAll(wholeWords(word))) {
       found.push({ kind: 'owner word', index: match.index, text: match[0] });
@@ -91,15 +109,24 @@ export function publicTextHits(text: string, words: PublicWords): PublicTextHit[
       }
     }
   }
-  return found
-    .filter((hit) => !words.allow.has(hit.text.toLowerCase()))
-    .sort((a, b) => a.index - b.index)
-    .map(({ kind, index }) => ({ kind, ...placeOf(text, index) }));
+  return placed(
+    text,
+    found.filter((hit) => !words.allow.has(hit.text.toLowerCase())).sort((a, b) => a.index - b.index),
+  );
 }
 
 /** A hit as a check shows it: its kind and place, never the matched text. */
 export function hitLabel(hit: PublicTextHit): string {
   return `${hit.kind} at ${hit.line}:${hit.column}`;
+}
+
+/** How many hits a warning names for one piece of text; `teamrig public-text check` lists every one. */
+const HITS_LISTED = 10;
+
+/** The hits of one piece of text as a warning lists them: the first few, then how many more there are. */
+export function hitList(hits: readonly PublicTextHit[]): string {
+  const listed = hits.slice(0, HITS_LISTED).map(hitLabel).join(', ');
+  return hits.length <= HITS_LISTED ? listed : `${listed}, and ${hits.length - HITS_LISTED} more`;
 }
 
 /**
