@@ -2,6 +2,7 @@ import { wakePromptOf } from '../../refresh/decide.ts';
 import { takeLate } from '../../refresh/late-take.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { fileRoutesOf } from '../host.ts';
 import { openKit, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput, sessionTeam, teamSessionOf } from './hook-input.ts';
@@ -47,7 +48,9 @@ export async function refreshWake(args: ParsedArgs, runtime: CliRuntime): Promis
     const id = await teamSessionOf(runtime, kit, roster, hostSession);
     const now = new Date(runtime.clock.now()).toISOString();
     const late = runtime.clock.now() >= until;
-    const prompt = id === undefined ? undefined : (wakePromptOf(await store.state(id), store.handoverPath(id), now) ?? (late ? await takeLate(store, id, now, config.refresh, (ready) => refreshNoteLinesOf(runtime, kit, config, store, id, ready, event)) : undefined));
+    const lateWake = (of: string): Promise<string | undefined> =>
+      takeLate(store, of, now, config.refresh, (ready) => refreshNoteLinesOf(runtime, kit, config, store, of, ready, event), fileRoutesOf(runtime)?.readBeforeEdit);
+    const prompt = id === undefined ? undefined : (wakePromptOf(await store.state(id), store.handoverPath(id), now) ?? (late ? await lateWake(id) : undefined));
     if (prompt !== undefined) {
       runtime.out.stderr(prompt);
       return EXIT.wake;

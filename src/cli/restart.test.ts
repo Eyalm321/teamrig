@@ -14,6 +14,7 @@ import { WakeAsks } from '../wake/asks.ts';
 import { FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { NO_FILE_ROUTES_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const AT = '2030-01-08T09:59:59.000Z';
@@ -190,6 +191,7 @@ describe('teamrig restart', () => {
     /** The session the /clear started in the same process: the restore registry keeps only an id of Claude Code's form. */
     const CLEARED_SESSION = '6f1c2d3e-4a5b-4c6d-8e7f-0011223344aa';
     const LATE_NOTE = join(TEAM_HOME, 'handover', 'alpha.start.md');
+    const READ_FIRST = 'Read a file with the Read tool before you Edit or Write it';
     const WAKE_ASKS = join(TEAM_HOME, 'state', 'wake-asks');
     const cron = { cron: '3 13 * * *', prompt: 'budget check', recurring: true };
 
@@ -228,9 +230,20 @@ describe('teamrig restart', () => {
       const inbox = kit.files.get(INBOX) ?? '';
       assert.match(inbox, /You were started fresh after your context refresh at T3/);
       assert.ok(inbox.includes(LATE_NOTE), inbox);
+      assert.ok(inbox.includes(READ_FIRST), inbox);
       const woken = await new WakeAsks(kit.files, WAKE_ASKS).read('alpha');
       assert.equal(woken.length, 1);
       assert.match(woken[0]?.ask?.text ?? '', /You were started fresh after your context refresh at T3/);
+      assert.ok(woken[0]?.ask?.text.includes(READ_FIRST));
+    });
+
+    it('says nothing on reading a file before an edit on a host with no such rule', async () => {
+      const { kit, processes, sleep } = await cleared(true);
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep, host: NO_FILE_ROUTES_HOST });
+      assert.deepEqual(result, { code: EXIT.ok, stdout: ['CLEARED app-alpha: its tab ran /clear'], stderr: [] });
+      const inbox = kit.files.get(INBOX) ?? '';
+      assert.match(inbox, /then carry on with its next steps\. Your SessionStart hook ran out of time/);
+      assert.ok(!inbox.includes(READ_FIRST), inbox);
     });
 
     it('writes the inbox line but posts no wake ask when wakes are off (wake.enabled)', async () => {

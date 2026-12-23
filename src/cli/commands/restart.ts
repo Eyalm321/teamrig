@@ -14,7 +14,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
+import { fileRoutesOf, hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
 import { openKit, reloadTeamConfig, requireConfig, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
@@ -128,7 +128,18 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
       },
       lateNote: (ready, fresh) => refreshNoteLinesOf(runtime, kit, config, store, id, ready, { start: 'cleared', transcript: fresh }),
     },
-    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv), fallbackCwd: project, hold: personHoldOf(config.refresh), refresh: config.refresh },
+    {
+      team,
+      id,
+      at,
+      delayMs: config.refresh.restartDelaySeconds * 1000,
+      endCommand: config.refresh.endCommand,
+      endEnv: withoutCredentials(runtime.env, config.delivery.passEnv),
+      fallbackCwd: project,
+      hold: personHoldOf(config.refresh),
+      refresh: config.refresh,
+      readBeforeEdit: fileRoutesOf(runtime)?.readBeforeEdit,
+    },
   );
   const line = inboxLineOf(result);
   if (line !== undefined) {

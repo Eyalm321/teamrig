@@ -32,7 +32,7 @@ const ASK_DIR = '/kit/clear-asks';
 const LIVE_HELPER = '1 agent of this session still live';
 /** What a give-up says of a session that stayed busy. */
 const BUSY_HOUR = 'it stayed busy for 60 minutes';
-const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, refresh: { enabled: true } };
+const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, refresh: { enabled: true }, readBeforeEdit: 'Read a file before you edit it.' };
 
 /** A model reply's line, as Claude Code writes one. */
 const REPLY = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } });
@@ -578,7 +578,7 @@ describe("runRestart through the tab's mod", () => {
     assert.equal((await world.store.state('alpha'))?.phase, 'refreshed');
     assert.deepEqual(world.lateNotes, [{ ready, fresh: CLEARED_TRANSCRIPT }], "the rest of the note, read for the cleared session's transcript");
     assert.deepEqual(world.woken, [
-      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. Your SessionStart hook ran out of time, so the rest of its note is in ${join(PATHS.handover, 'alpha.start.md')}: read it after your handover.`,
+      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. Read a file before you edit it. Your SessionStart hook ran out of time, so the rest of its note is in ${join(PATHS.handover, 'alpha.start.md')}: read it after your handover.`,
     ]);
     assert.deepEqual([world.processes.ends, world.opened], [[], []]);
     assert.ok(world.asksClosed());
@@ -593,7 +593,7 @@ describe("runRestart through the tab's mod", () => {
     // Both late takers fire: `hook refresh-wake` takes the refresh between the runner's look and its claim.
     const beside: (string | undefined)[] = [];
     const store = new BesideTaker(world.files, PATHS, async () => {
-      beside.push(await takeLate(world.store, 'alpha', new Date(world.clock.now()).toISOString(), { enabled: true }, async () => []));
+      beside.push(await takeLate(world.store, 'alpha', new Date(world.clock.now()).toISOString(), { enabled: true }, async () => [], undefined));
     });
     assert.deepEqual(await runRestart({ ...world.deps, store }, PLAN), { kind: 'cleared' });
     assert.equal(beside.length, 1);

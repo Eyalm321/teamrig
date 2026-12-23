@@ -64,6 +64,8 @@ export interface RestartPlan {
   readonly hold: PersonHold;
   /** `refresh.enabled`, which a late take of the refresh heeds as the SessionStart hook's own take does (#2999). */
   readonly refresh: Pick<RefreshConfig, 'enabled'>;
+  /** The host's own line on reading a file before an edit, which a late take's wake prompt says (`takeLate`); undefined on a host with no such rule. */
+  readonly readBeforeEdit: string | undefined;
 }
 
 /** The team's `refresh.countdownSeconds` and `refresh.holdAfterActivityMinutes` as the hold an ask carries, in ms. */
@@ -353,7 +355,8 @@ async function lateTake(deps: RestartDeps, plan: RestartPlan, request: RestartRe
   if (started === undefined) {
     return undefined;
   }
-  const prompt = await takeLate(deps.store, plan.id, new Date(deps.clock.now()).toISOString(), plan.refresh, (ready) => deps.lateNote(ready, started.transcriptPath));
+  const now = new Date(deps.clock.now()).toISOString();
+  const prompt = await takeLate(deps.store, plan.id, now, plan.refresh, (ready) => deps.lateNote(ready, started.transcriptPath), plan.readBeforeEdit);
   if (prompt !== undefined) {
     await deps.wake(prompt);
   }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { RefreshState } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
+import { NO_FILE_ROUTES_HOST } from '../testing/host.ts';
 import { WAKE_POLL_MS, WAKE_WAIT_MS } from './commands/hook-refresh-wake.ts';
 import { HOOK_TIMEOUT_MS } from './hook-timeouts.ts';
 import { EXIT } from './runtime.ts';
@@ -11,6 +12,8 @@ import { EXIT } from './runtime.ts';
 // Each session's handover sits in a folder of its own (T6412).
 const HANDOVER = join(TEAM_HOME, 'handover', 'alpha', 'alpha.md');
 const AS_ALPHA = { env: { TEAMRIG_SESSION: 'alpha' } };
+/** The shipped host's own line on reading a file before an edit, which the start note a late take never got would have held. */
+const READ_FIRST = 'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.';
 
 function startPayload(source: string): string {
   return JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, source });
@@ -72,12 +75,20 @@ describe('teamrig hook refresh-wake', () => {
     assert.deepEqual(woken, {
       code: EXIT.wake,
       stdout: [],
-      stderr: [`You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps.`],
+      stderr: [`You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. ${READ_FIRST}`],
     });
     assert.equal(kit.clock.sleeps.length, WAKE_WAIT_MS / WAKE_POLL_MS, 'it waited its whole limit first');
     const state = await store.state('alpha');
     assert.equal(state?.phase, 'refreshed');
     assert.equal(state.at, new Date(kit.clock.now()).toISOString());
+  });
+
+  it('says nothing on reading a file before an edit in a late wake on a host with no such rule (#2999)', async () => {
+    const kit = new CliHarness();
+    await storeOf(kit).setState('alpha', ready(kit));
+    const woken = await kit.run(['hook', 'refresh-wake'], { ...AS_ALPHA, stdin: startPayload('clear'), host: NO_FILE_ROUTES_HOST });
+    assert.equal(woken.code, EXIT.wake);
+    assert.deepEqual(woken.stderr, [`You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps.`]);
   });
 
   it('gives a late take the rest of the start note in a file its wake names: here an inbox line read after the handover (#2999)', async () => {
@@ -91,7 +102,7 @@ describe('teamrig hook refresh-wake', () => {
     const note = join(TEAM_HOME, 'handover', 'alpha.start.md');
     assert.equal(woken.code, EXIT.wake);
     assert.deepEqual(woken.stderr, [
-      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. Your SessionStart hook ran out of time, so the rest of its note is in ${note}: read it after your handover.`,
+      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. ${READ_FIRST} Your SessionStart hook ran out of time, so the rest of its note is in ${note}: read it after your handover.`,
     ]);
     const text = (await kit.files.read(note)) ?? '';
     assert.ok(text.startsWith('Your old session read 1 inbox line(s) after your handover was written'), text);
