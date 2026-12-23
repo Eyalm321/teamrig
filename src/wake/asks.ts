@@ -33,6 +33,11 @@ export interface WakeAsk {
    * turn after it, the premise is gone and the ask is spent, whatever started that turn (a refresh, a queued step's end).
    */
   readonly quiet?: boolean;
+  /**
+   * On a plain or quiet ask put back after the host dropped its wake ({@link putBackAsk}): the ask is absent until
+   * this time, epoch ms. A timed ask's own time moves instead.
+   */
+  readonly heldUntil?: number;
 }
 
 /**
@@ -50,8 +55,17 @@ export const TIMED_ASK_FORMAT = 2;
  */
 export const QUIET_ASK_FORMAT = 3;
 
+/**
+ * The format of a held ask's file: a plain ask's fields, `quiet` for a quiet one, and `heldUntil`. An older teamrig
+ * reads it as damaged and drops it, as it dropped every ask of a dropped wake.
+ */
+export const HELD_ASK_FORMAT = 4;
+
 export function formatWakeAsk(ask: WakeAsk): string {
   const plain = { from: ask.from, text: ask.text, at: ask.at };
+  if (ask.heldUntil !== undefined) {
+    return toJsonlLine({ [VERSION_FIELD]: HELD_ASK_FORMAT, ...plain, ...(ask.quiet === true ? { quiet: true } : {}), heldUntil: ask.heldUntil });
+  }
   if (ask.by !== undefined) {
     return toJsonlLine({ [VERSION_FIELD]: TIMED_ASK_FORMAT, ...plain, dueAt: ask.by.at, line: ask.by.line });
   }
@@ -62,7 +76,7 @@ export function formatWakeAsk(ask: WakeAsk): string {
 export function parseWakeAsk(text: string): WakeAsk | undefined {
   const record = parseObject(text.trim());
   const format = record?.[VERSION_FIELD];
-  if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT && format !== QUIET_ASK_FORMAT)) {
+  if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT && format !== QUIET_ASK_FORMAT && format !== HELD_ASK_FORMAT)) {
     return undefined;
   }
   const from = stringField(record, 'from');
@@ -76,6 +90,10 @@ export function parseWakeAsk(text: string): WakeAsk | undefined {
   }
   if (format === QUIET_ASK_FORMAT) {
     return record['quiet'] === true ? { from, text: said, at, quiet: true } : undefined;
+  }
+  if (format === HELD_ASK_FORMAT) {
+    const heldUntil = numberField(record, 'heldUntil');
+    return heldUntil === undefined ? undefined : { from, text: said, at, ...(record['quiet'] === true ? { quiet: true } : {}), heldUntil };
   }
   const dueAt = numberField(record, 'dueAt');
   const line = stringField(record, 'line');
@@ -162,7 +180,7 @@ export interface AsksNow {
   readonly taken: readonly StoredWakeAsk[];
   /** The files the next check removes whatever it does: damaged asks, and timed ones due whose line was seen first. */
   readonly spent: readonly StoredWakeAsk[];
-  /** When the earliest timed ask not yet due comes due (it stays until then); undefined when none waits. */
+  /** When the earliest timed or held ask not yet due comes due (it stays until then); undefined when none waits. */
   readonly nextAt: number | undefined;
 }
 
@@ -171,7 +189,7 @@ export interface AsksNow {
  * one older than the tab's last turn (`lastTurnAt`, undefined where the host reads no turns). A timed ask is
  * absent until its time, then present only while its line is among the session's unseen lines: `unseen` hands their
  * hashes (lines neither read nor shown at a prompt), and is called only once a timed ask is due, since it reads the
- * inbox. `seen` is read once, at the first plain ask.
+ * inbox. `seen` is read once, at the first plain ask. A held ask is absent until its time, then sorted as it was before.
  */
 export async function asksNowOf(
   stored: readonly StoredWakeAsk[],
@@ -193,6 +211,8 @@ export async function asksNowOf(
     } else if (ask.quiet === true && lastTurnAt !== undefined && lastTurnAt > ask.at) {
       // The session ran a turn after the line said it was quiet: it is working, so a wake for being quiet is stale.
       spent.push(each);
+    } else if (ask.heldUntil !== undefined && now < ask.heldUntil) {
+      waiting.push(ask.heldUntil);
     } else if (ask.by === undefined) {
       // A plain ask is also an inbox line (the same line `inbox add` posts); once the session has read or been shown
       // it, listing it again would replay lines it already acted on, so the ask is spent. An ask with no such
@@ -217,6 +237,20 @@ export async function asksNowOf(
     }
   }
   return { asks, taken: [...taken, ...spent], spent, nextAt: waiting.length === 0 ? undefined : Math.min(...waiting) };
+}
+
+/** The least and the most an ask put back after a dropped wake waits before it wakes its session again. */
+export const PUT_BACK_MIN_MS = 60_000;
+export const PUT_BACK_MAX_MS = 30 * 60_000;
+
+/**
+ * An ask a wake took, whose prompt the host then dropped, as it is put back at `now`: due again after as long as the
+ * ask is old, within the bounds above. What made the host drop the prompt often lasts (a session the person stopped,
+ * a prompt hook that refuses), so each further drop doubles the wait instead of waking the tab at every look.
+ */
+export function putBackAsk(ask: WakeAsk, now: number): WakeAsk {
+  const at = now + Math.min(PUT_BACK_MAX_MS, Math.max(PUT_BACK_MIN_MS, now - ask.at));
+  return ask.by === undefined ? { ...ask, heldUntil: at } : { ...ask, by: { ...ask.by, at } };
 }
 
 /** `an urgent line from <sender>`, or `<n> urgent lines from <senders>`, each sender once. */

@@ -57,15 +57,24 @@ describe('WakePrompts', () => {
     assert.equal(await prompts.take('alpha', WOKE), undefined, 'once');
   });
 
-  it('forgets a dropped wake of its own tab only', async () => {
+  it('keeps the asks a wake took, written only when there are some, and reads anything but a list of texts as none', () => {
+    const asked: WakePrompt = { ...WOKE, asks: ['{"v":1}\n'] };
+    assert.deepEqual(parseWakePrompt(formatWakePrompt(asked)), asked);
+    assert.equal(formatWakePrompt({ ...WOKE, asks: [] }), formatWakePrompt(WOKE));
+    for (const asks of ['x', [7], []]) {
+      assert.deepEqual(parseWakePrompt(JSON.stringify({ v: 1, ...WOKE, asks })), WOKE);
+    }
+  });
+
+  it('forgets a dropped wake of its own tab only, handing it back once', async () => {
     const files = new MemoryFiles();
     const prompts = new WakePrompts(files, FOLDER);
     await prompts.remember('alpha', WOKE);
-    await prompts.forget('alpha', 'tab-2');
+    assert.equal(await prompts.forget('alpha', 'tab-2'), undefined);
     assert.deepEqual(await prompts.read('alpha'), WOKE);
-    await prompts.forget('alpha', 'tab-1');
+    assert.deepEqual(await prompts.forget('alpha', 'tab-1'), WOKE);
     assert.equal(await prompts.read('alpha'), undefined);
-    await prompts.forget('alpha', 'tab-1');
+    assert.equal(await prompts.forget('alpha', 'tab-1'), undefined);
   });
 
   it('reads a damaged file or one of another format as no wake, which takes no prompt', async () => {
