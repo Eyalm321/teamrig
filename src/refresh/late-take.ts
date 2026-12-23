@@ -19,10 +19,18 @@ export type LateNoteOf = (ready: RefreshState) => Promise<readonly string[]>;
  * state becomes `refreshed` and the lead's request is cleared. Both late takers, `hook refresh-wake` and the restart's
  * runner, come here, and of two that find the refresh untaken only the first takes it, through the store's claim: the
  * other gets undefined, as does any caller once the refresh is not `ready` (taken already, or none). Returns the prompt
- * that wakes the session; the rest of the start note, when there is any, is written beside the handover and the prompt
- * names it.
+ * that wakes the session, with the host's own line on reading a file before an edit (`readBeforeEdit`, undefined on a
+ * host with no such rule), which the start note the session never got would have held; the rest of that note, when
+ * there is any, is written beside the handover and the prompt names it.
  */
-export async function takeLate(store: RefreshStore, id: string, now: string, settings: Pick<RefreshSettings, 'enabled'>, noteOf: LateNoteOf): Promise<string | undefined> {
+export async function takeLate(
+  store: RefreshStore,
+  id: string,
+  now: string,
+  settings: Pick<RefreshSettings, 'enabled'>,
+  noteOf: LateNoteOf,
+  readBeforeEdit: string | undefined,
+): Promise<string | undefined> {
   const seen = await store.state(id);
   if (seen?.phase !== 'ready') {
     return undefined;
@@ -33,14 +41,17 @@ export async function takeLate(store: RefreshStore, id: string, now: string, set
   try {
     // Read again under the claim: a taker that finished before this one claimed has moved the state on.
     const state = await store.state(id);
-    const decision = decideStart(state, 'cleared', settings, store.handoverPath(id), now);
+    const decision = decideStart(state, 'cleared', settings, store.handoverPath(id), now, readBeforeEdit);
     if (state?.phase !== 'ready' || state.at !== seen.at || decision.kind !== 'inject') {
       return undefined;
     }
     await store.setState(id, decision.state);
     await store.clearRequest(id);
-    const prompt = wakePromptOf(decision.state, store.handoverPath(id), now);
-    return prompt === undefined ? undefined : await withLateNote(store, id, prompt, state, noteOf);
+    const wake = wakePromptOf(decision.state, store.handoverPath(id), now);
+    if (wake === undefined) {
+      return undefined;
+    }
+    return await withLateNote(store, id, readBeforeEdit === undefined ? wake : `${wake} ${readBeforeEdit}`, state, noteOf);
   } finally {
     await store.releaseLateTake(id, seen.at);
   }
