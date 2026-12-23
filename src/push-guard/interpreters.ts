@@ -64,8 +64,8 @@ const PROCESS_PRIMITIVE = new RegExp(
     String.raw`\bIPC::(?:Open[23]|Run)\b`,
     // perl's piped open: a mode of -| or |- (open($fh, '-|', 'git', 'push')), or a command line that ends or starts
     // with a pipe (open(FH, "git push origin main |")); ruby's open("|git push"). One pattern reads
-    // both of perl's forms, with a file handle of up to 100 characters.
-    String.raw`\bopen\s*(?:\(\s*)?[^,;()]{1,100},\s*['"](?:\s*\|[^'"]*|[^'"]*\|\s*)['"]`,
+    // both of perl's forms, with a file handle of up to eight words of up to 100 characters, any space between them.
+    String.raw`\bopen\s*(?:\(\s*)?[^,;()\s]{1,100}(?:\s+[^,;()\s]{1,100}){0,7}\s*,\s*['"](?:\s*\|[^'"]*|[^'"]*\|\s*)['"]`,
     String.raw`\bopen\s*(?:\(\s*)?['"]\s*\|`,
     String.raw`\b(?:Open3|IO\s*\.\s*popen|Kernel\s*\.\s*(?:system|exec|spawn))\b`,
   ].join('|'),

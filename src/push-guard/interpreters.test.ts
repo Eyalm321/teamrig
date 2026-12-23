@@ -241,6 +241,17 @@ describe('scriptMayPush: the bound on an open call', () => {
     assert.equal(scriptMayPush(`open(${'h'.repeat(101)}, '-|', 'git', 'push');`, 'perl'), false);
   });
 
+  it('counts no space toward the length of a file handle', () => {
+    for (const space of [' '.repeat(120), '\t'.repeat(120), '\n'.repeat(120), ' '.repeat(5000)]) {
+      assert.equal(scriptMayPush(`open(my $fh${space}, '-|', 'git', 'push');`, 'perl'), true);
+      assert.equal(scriptMayPush(`open(my${space}$fh, '-|', 'git', 'push');`, 'perl'), true);
+      assert.equal(scriptMayPush(`open FH${space}, "git push origin main |";`, 'perl'), true);
+    }
+    assert.equal(scriptMayPush("open(my $fh, '-|', 'git', 'push');", 'perl'), true);
+    assert.equal(scriptMayPush(`open(my $self->{${'k'.repeat(60)}}, '-|', 'git', 'push');`, 'perl'), true);
+    assert.equal(scriptMayPush("open(my $x{ $a }{ $b }, '-|', 'git', 'push');", 'perl'), true);
+  });
+
   it('reads any space around the bracket', () => {
     const space = ' '.repeat(1000);
     assert.equal(scriptMayPush(`open${space}(${space}FH, '-|', 'git', 'push');`, 'perl'), true);
@@ -250,7 +261,7 @@ describe('scriptMayPush: the bound on an open call', () => {
 
   it('judges 256 KB of repeated text in under a second of processor time', () => {
     const size = 256 * 1024;
-    const texts = ['push open '.repeat(size / 10), `push open${' '.repeat(size)}`, `push open(${' '.repeat(size)}`, `push open a,${' '.repeat(size)}`];
+    const texts = ['push open '.repeat(size / 10), `push open${' '.repeat(size)}`, `push open(${' '.repeat(size)}`, `push open a,${' '.repeat(size)}`, `push open(my ${' '.repeat(size)}`, `push open(a ${'b '.repeat(size / 2)}`];
     for (const text of texts) {
       const start = process.cpuUsage();
       assert.equal(scriptMayPush(text, 'perl'), false);
