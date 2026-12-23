@@ -6731,8 +6731,8 @@ pin (`teamrig kit use`) or a newer kept version holds it, and writes the kit lau
 session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` folder, and the folder added to your PATH
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
-its own; this is that install for a host with no teamrig plugin, and `teamrig install` (or the install script
-`install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. What it changed
+its own, the PATH part only in the default teamrig home, `.teamrig` in your home folder; this is that install for a
+host with no teamrig plugin, and `teamrig install` (or the install script `install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. What it changed
 or refused, and the launcher it wrote, go to the restore log as `kit install:` lines. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
@@ -7285,7 +7285,9 @@ WARN page-webhook team shop's alerts.pageWebhookFile gives no page URL (the webh
 value of `HKCU\Environment`, elsewhere the shell's startup files), not doctor's own PATH: `teamrig` then runs in no
 terminal you open ([Install and update](requirements.md#install-and-update)). With [cliOnPath.enabled] on, the next
 session start of the team adds it; off, no session start of the team does, so turn it on or add the folder yourself.
-Either way, a terminal opened before that keeps its old PATH.
+With `$TEAMRIG_HOME` set to another folder than the default, `.teamrig` in your home folder, no session start adds it,
+whatever the key says: run that home's launcher by its full path, or add the folder yourself. Either way, a terminal
+opened before that keeps its old PATH.
 
 ```text
 WARN cli-path C:\Users\you\.teamrig\bin is not on the user's PATH (HKCU\Environment Path), so `teamrig` is not found in a terminal you open: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal
