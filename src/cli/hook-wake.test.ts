@@ -1549,6 +1549,78 @@ describe('hook wake-dropped', () => {
     ]);
   });
 
+  /** Alpha's tab woken for a plain urgent line two minutes old, the wake's batch; the folder its asks are in. */
+  async function wokenForALine(): Promise<{ readonly kit: CliHarness; readonly asks: WakeAsks; readonly postedAt: number; readonly text: unknown }> {
+    const kit = await teamWithAlphaTab();
+    await check(kit);
+    const asks = new WakeAsks(kit.files, ASKS);
+    const postedAt = kit.clock.now();
+    await kit.run(['inbox', 'add', '--to', 'alpha', '--text', 'the api is ready', '--wake', 'now', '--session', 'bravo']);
+    kit.clock.advance(2 * MINUTE);
+    const woke = answerOf(await check(kit));
+    assert.ok(isRecord(woke) && woke['kind'] === 'wake', 'it woke');
+    assert.deepEqual(await asks.read('alpha'), [], 'the wake took the ask');
+    return { kit, asks, postedAt, text: woke['text'] };
+  }
+
+  const drop = (kit: CliHarness, tab = ALPHA_TAB): Promise<CliResult> => kit.run(['hook', 'wake-dropped'], { stdin: payload({ reason: 'blocked by a hook' }, tab) });
+
+  it('puts the ask of a dropped wake back, held as long again as it is old, and wakes for it once more then', async () => {
+    const { kit, asks, postedAt, text } = await wokenForALine();
+    const heldUntil = kit.clock.now() + 2 * MINUTE;
+    assert.deepEqual(await drop(kit), { code: 0, stdout: [], stderr: [] });
+    assert.deepEqual((await asks.read('alpha')).map((each) => each.ask), [{ from: 'bravo', text: 'the api is ready', at: postedAt, heldUntil }]);
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: heldUntil }, 'not at once: the same drop may follow');
+    kit.clock.advance(2 * MINUTE);
+    const again = answerOf(await check(kit));
+    assert.ok(isRecord(again) && again['kind'] === 'wake', 'it woke again');
+    assert.equal(again['text'], text);
+    assert.deepEqual(await asks.read('alpha'), []);
+  });
+
+  it('puts one ask back once for a drop reported twice, and none for a drop another tab reports', async () => {
+    const { kit, asks } = await wokenForALine();
+    await drop(kit, OTHER_TAB);
+    assert.deepEqual(await asks.read('alpha'), []);
+    await drop(kit);
+    await drop(kit);
+    assert.equal((await asks.read('alpha')).length, 1);
+  });
+
+  it('puts nothing back once the prompt landed, whatever is said of a drop afterwards', async () => {
+    const { kit, asks, text } = await wokenForALine();
+    const prompted = await kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: text }) });
+    assert.equal(prompted.code, EXIT.ok, prompted.stderr.join('\n'));
+    await drop(kit);
+    assert.deepEqual(await asks.read('alpha'), []);
+  });
+
+  it('spends a put-back ask with no wake once the session saw its line at a prompt', async () => {
+    const { kit, asks } = await wokenForALine();
+    await drop(kit);
+    assert.equal((await asks.read('alpha')).length, 1);
+    const prompted = await kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: 'go on' }) });
+    assert.match(prompted.stdout.join('\n'), /bravo: the api is ready/);
+    kit.clock.advance(2 * MINUTE);
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+    assert.deepEqual(await asks.read('alpha'), []);
+  });
+
+  it('asks a tab that drops every wake ever less often: 5 more wakes in the first hour, then one each 30 minutes', async () => {
+    const { kit } = await wokenForALine();
+    await drop(kit);
+    const wokeAt: number[] = [];
+    for (let minute = 1; minute <= 120; minute += 1) {
+      kit.clock.advance(MINUTE);
+      const answer = answerOf(await check(kit));
+      if (isRecord(answer) && answer['kind'] === 'wake') {
+        wokeAt.push(minute);
+        await drop(kit);
+      }
+    }
+    assert.deepEqual(wokeAt, [2, 6, 14, 30, 60, 90, 120]);
+  });
+
   it("ends cleanly when the dropped wake's mark cannot be removed, saying so (#921)", async () => {
     const kit = await teamWithAlphaTab();
     await new PromptMarks(kit.files, promptMarksDir(KIT)).mark({ tab: ALPHA_TAB }, 'New work was handed to you.', kit.clock.now());

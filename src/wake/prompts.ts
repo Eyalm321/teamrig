@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
-import { stringField } from '../core/guards.ts';
+import { isStringArray, stringField } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 
 /** The format of a wake prompt file; a file in another format reads as no wake prompt. */
@@ -22,6 +22,11 @@ export interface WakePrompt {
    * where any other prompt cancels it. Absent for a wake sent with no restart pending.
    */
   readonly throughRestart?: string;
+  /**
+   * The asks the wake took, each as its ask file's text (src/wake/asks.ts `formatWakeAsk`), so a wake the host dropped
+   * can put them back. Absent for a wake that took none.
+   */
+  readonly asks?: readonly string[];
 }
 
 /** A prompt a tab sent, matched against the stored wake prompt. */
@@ -42,7 +47,13 @@ export function parseWakePrompt(text: string): WakePrompt | undefined {
     return undefined;
   }
   const throughRestart = stringField(record, 'throughRestart');
-  return { ...(tab === undefined ? {} : { tab }), text: prompt, ...(throughRestart === undefined ? {} : { throughRestart }) };
+  const asks = record['asks'];
+  return {
+    ...(tab === undefined ? {} : { tab }),
+    text: prompt,
+    ...(throughRestart === undefined ? {} : { throughRestart }),
+    ...(isStringArray(asks) && asks.length > 0 ? { asks } : {}),
+  };
 }
 
 export function formatWakePrompt(prompt: WakePrompt): string {
@@ -51,6 +62,7 @@ export function formatWakePrompt(prompt: WakePrompt): string {
     ...(prompt.tab === undefined ? {} : { tab: prompt.tab }),
     text: prompt.text,
     ...(prompt.throughRestart === undefined ? {} : { throughRestart: prompt.throughRestart }),
+    ...(prompt.asks === undefined || prompt.asks.length === 0 ? {} : { asks: prompt.asks }),
   });
 }
 
@@ -93,11 +105,16 @@ export class WakePrompts {
     return (await this.files.remove(this.pathOf(id))) ? stored : undefined;
   }
 
-  /** Removes the tab's wake that Claude Code dropped; a later wake of another tab is kept. */
-  async forget(id: string, tab: string): Promise<void> {
-    if ((await this.read(id))?.tab === tab) {
-      await this.files.remove(this.pathOf(id));
+  /**
+   * Removes the tab's wake that its host dropped, and hands it back; a later wake of another tab is kept. Undefined
+   * when a prompt already took it (`take`) or the drop was reported before: only the call that removed it gets it.
+   */
+  async forget(id: string, tab: string): Promise<WakePrompt | undefined> {
+    const stored = await this.read(id);
+    if (stored?.tab !== tab) {
+      return undefined;
     }
+    return (await this.files.remove(this.pathOf(id))) ? stored : undefined;
   }
 
   private pathOf(id: string): string {

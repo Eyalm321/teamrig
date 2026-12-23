@@ -13,7 +13,11 @@ import {
   formatWakeAsk,
   handedPrompt,
   handedToast,
+  HELD_ASK_FORMAT,
   parseWakeAsk,
+  PUT_BACK_MAX_MS,
+  PUT_BACK_MIN_MS,
+  putBackAsk,
   QUIET_ASK_FORMAT,
   TIMED_ASK_FORMAT,
   urgentFirstPrompt,
@@ -86,6 +90,8 @@ describe('WakeAsks', () => {
       '{"v":2,"from":"a","text":"t","at":1,"dueAt":2}',
       '{"v":3,"from":"a","text":"t","at":1}',
       '{"v":3,"from":"a","text":"t","at":1,"quiet":"yes"}',
+      '{"v":4,"from":"a","text":"t","at":1}',
+      '{"v":5,"from":"a","text":"t","at":1}',
     ];
     for (const text of damaged) {
       assert.equal(parseWakeAsk(text), undefined, text);
@@ -93,6 +99,9 @@ describe('WakeAsks', () => {
     assert.deepEqual(parseWakeAsk(formatWakeAsk(CLOSED)), CLOSED);
     assert.deepEqual(parseWakeAsk(formatWakeAsk(TIMED)), TIMED);
     assert.deepEqual(parseWakeAsk(formatWakeAsk(QUIET)), QUIET);
+    for (const held of [{ ...CLOSED, heldUntil: AT + MINUTE }, { ...QUIET, heldUntil: AT + MINUTE }]) {
+      assert.deepEqual(parseWakeAsk(formatWakeAsk(held)), held);
+    }
   });
 
   it('writes the pinned fields of each format, a plain ask in the one an older teamrig reads: a field added raises its format', () => {
@@ -100,7 +109,9 @@ describe('WakeAsks', () => {
       [WAKE_ASK_FORMAT]: ['at', 'from', 'text', 'v'],
       [TIMED_ASK_FORMAT]: ['at', 'dueAt', 'from', 'line', 'text', 'v'],
       [QUIET_ASK_FORMAT]: ['at', 'from', 'quiet', 'text', 'v'],
+      [HELD_ASK_FORMAT]: ['at', 'from', 'heldUntil', 'quiet', 'text', 'v'],
     };
+    assert.deepEqual(fieldPaths(parseObject(formatWakeAsk({ ...QUIET, heldUntil: AT }).trim())), written[HELD_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(QUIET).trim())), written[QUIET_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(CLOSED).trim())), written[WAKE_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(TIMED).trim())), written[TIMED_ASK_FORMAT]);
@@ -134,6 +145,13 @@ describe('asksNowOf', () => {
     for (const lastTurnAt of [AT - MINUTE, AT, undefined]) {
       assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen, undefined, lastTurnAt), { asks: [QUIET, CLOSED], taken: all, spent: [], nextAt: undefined }, String(lastTurnAt));
     }
+  });
+
+  it('holds a put-back ask until its time, then takes it as before, a quiet one still spent by a turn meanwhile', async () => {
+    const all = stored({ ...CLOSED, heldUntil: AT + 5 * MINUTE }, { ...QUIET, heldUntil: AT + 3 * MINUTE });
+    assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen), { asks: [], taken: [], spent: [], nextAt: AT + 3 * MINUTE });
+    assert.deepEqual(await asksNowOf(all, AT + 5 * MINUTE, lines().unseen), { asks: all.map((each) => each.ask), taken: all, spent: [], nextAt: undefined });
+    assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen, undefined, AT + 1), { asks: [], taken: [all[1]], spent: [all[1]], nextAt: AT + 5 * MINUTE });
   });
 
   it('takes a timed ask due while its line is unseen, else spends it, reading the inbox once', async () => {
@@ -198,5 +216,18 @@ describe('the wake for urgent lines', () => {
     assert.equal(handedToast([], [CLOSED], cost), 'teamrig woke this tab for an urgent line from teamrig (at least about 27k W for the first call, warm cache; whole turns usually cost more)');
     assert.equal(handedToast([task], [CLOSED, REOPEN, CLOSED], cost), 'teamrig woke this tab for T1 and 3 urgent lines from teamrig, alpha (at least about 27k W for the first call, warm cache; whole turns usually cost more)');
     assert.equal(handedToast([task], [], cost), wakeToast([task], cost));
+  });
+});
+
+describe('putBackAsk', () => {
+  it('holds an ask as long again as it is old, a minute at least and 30 minutes at most', () => {
+    for (const [age, wait] of [[0, PUT_BACK_MIN_MS], [8 * MINUTE, 8 * MINUTE], [600 * MINUTE, PUT_BACK_MAX_MS]] as const) {
+      assert.deepEqual(putBackAsk(CLOSED, AT + age), { ...CLOSED, heldUntil: AT + age + wait });
+    }
+  });
+
+  it("moves a timed ask's own time, its line kept, and keeps a quiet one quiet", () => {
+    assert.deepEqual(putBackAsk(TIMED, AT + 10 * MINUTE), { ...TIMED, by: { at: AT + 20 * MINUTE, line: TIMED.by?.line } });
+    assert.deepEqual(putBackAsk(QUIET, AT + 2 * MINUTE), { ...QUIET, heldUntil: AT + 4 * MINUTE });
   });
 });
