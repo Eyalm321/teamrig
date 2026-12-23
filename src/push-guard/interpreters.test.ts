@@ -234,6 +234,33 @@ describe('scriptMayPush: the process forms a review listed', () => {
   });
 });
 
+describe('scriptMayPush: the bound on an open call', () => {
+  it('reads a file handle of up to 100 characters', () => {
+    assert.equal(scriptMayPush(`open(${'h'.repeat(100)}, '-|', 'git', 'push');`, 'perl'), true);
+    assert.equal(scriptMayPush(`open(${'h'.repeat(100)}, "git push origin main |");`, 'perl'), true);
+    assert.equal(scriptMayPush(`open(${'h'.repeat(101)}, '-|', 'git', 'push');`, 'perl'), false);
+  });
+
+  it('reads any space around the bracket', () => {
+    const space = ' '.repeat(1000);
+    assert.equal(scriptMayPush(`open${space}(${space}FH, '-|', 'git', 'push');`, 'perl'), true);
+    assert.equal(scriptMayPush(`open${space}FH, "git push origin main |";`, 'perl'), true);
+    assert.equal(scriptMayPush(`open${space}(${space}"|git push origin main")`, 'ruby'), true);
+  });
+
+  it('judges 256 KB of repeated text in under a second of processor time', () => {
+    const size = 256 * 1024;
+    const texts = ['push open '.repeat(size / 10), `push open${' '.repeat(size)}`, `push open(${' '.repeat(size)}`, `push open a,${' '.repeat(size)}`];
+    for (const text of texts) {
+      const start = process.cpuUsage();
+      assert.equal(scriptMayPush(text, 'perl'), false);
+      const { user, system } = process.cpuUsage(start);
+      const took = (user + system) / 1000;
+      assert.ok(took < 1000, `${JSON.stringify(text.slice(0, 14))} took ${took.toFixed(0)} ms`);
+    }
+  });
+});
+
 describe('test runs', () => {
   // A test file runs git in the repositories it makes: its text names a push and a process primitive.
   const TEST_JS = 'const { execFileSync } = require("node:child_process");\nexecFileSync("git", ["push", "origin", "main"], { cwd: tmp });\n';
