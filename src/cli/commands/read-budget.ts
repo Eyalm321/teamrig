@@ -6,6 +6,7 @@ import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { peekTeamWeekOf } from '../../budget/team-week.ts';
 import type { WeekReading } from '../../budget/week.ts';
 import type { TeamPaths } from '../../core/home.ts';
+import { once } from '../../core/once.ts';
 import { MS_PER_DAY, MS_PER_WEEK } from '../../core/time.ts';
 import { budgetBody, type BudgetTeamInput, type BudgetWeekInput, type FiveHourInput } from '../../interface/index.ts';
 import type { Task } from '../../register/fold.ts';
@@ -17,7 +18,7 @@ import { readStoredUsage, peerUsageOf } from '../stored-week.ts';
 import { teamsFolderOf } from '../tree.ts';
 import { foldersStampsOf, registerStampsOf } from './read-plan.ts';
 import { servedWeekOf, treeTeamsOf } from './read-sessions.ts';
-import { once, stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /**
  * `budget`: the team's budget as `teamrig budget` judges it, as numbers. The week is read in the account's week files
