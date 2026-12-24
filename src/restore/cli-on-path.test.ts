@@ -37,16 +37,18 @@ const PATH_LINE = `ADD ${BIN} to the user's PATH (${new FakeUserPath().where}), 
 
 describe('isDefaultKitHome', () => {
   it('holds for the .teamrig folder of the user home, however it is spelled', () => {
+    // This system's own rules: the default home is joined with its separator, which another platform's rules may not read.
     for (const kitHome of ['/srv/pat/.teamrig', '/srv/pat/.teamrig/', '/srv/pat/work/../.teamrig']) {
-      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', 'linux'), true, kitHome);
+      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', process.platform), true, kitHome);
     }
     assert.equal(isDefaultKitHome('e:/people/PAT/.teamrig', 'E:\\People\\pat', 'win32'), true);
   });
 
   it('fails for any other folder, one below the default home or in another user home too', () => {
-    for (const kitHome of ['/tmp/trial', '/srv/pat/.teamrig/trial', '/srv/pat/.teamrig-2', '/srv/pat', '/srv/kim/.teamrig', '/srv/pat/.Teamrig']) {
-      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', 'linux'), false, kitHome);
+    for (const kitHome of ['/tmp/trial', '/srv/pat/.teamrig/trial', '/srv/pat/.teamrig-2', '/srv/pat', '/srv/kim/.teamrig']) {
+      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', process.platform), false, kitHome);
     }
+    assert.equal(isDefaultKitHome('/srv/pat/.Teamrig', '/srv/pat', 'linux'), false);
     assert.equal(isDefaultKitHome('D:\\trial', 'E:\\People\\pat', 'win32'), false);
   });
 });
