@@ -3799,8 +3799,9 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`, which 1.20 added, `usage`, which 1.22 added, `owner-batch`, which 1.23 added,
-and `budget`, which 1.24 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`,
+which 1.20 added, `usage`, which 1.22 added, `owner-batch`, which 1.23 added, and `budget`, which 1.24 added.
+`tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
@@ -3815,7 +3816,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.23`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.24`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
