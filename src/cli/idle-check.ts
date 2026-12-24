@@ -146,7 +146,7 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
   const asks = new Map<string, readonly WakeAsk[]>();
   for (const id of roster.ids) {
     // A timed ask counts from its time, and only while its line is unseen.
-    asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id))).asks);
+    asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy))).asks);
   }
   const { meetings } = await new MeetingSchedule(runtime.files, kit.paths.meetings).read();
   const refresh = new RefreshStore(runtime.files, kit.paths);

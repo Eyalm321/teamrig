@@ -498,7 +498,7 @@ async function decide(
       await asks.read(id),
       now,
       () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id),
-      () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id),
+      (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy),
       lastTurnAt,
     );
     const asked = askVerdictOf(found, now, batchMs);
@@ -707,21 +707,22 @@ async function rememberWake(
   } catch (error) {
     runtime.out.stderr(`WARN the wake was not marked as teamrig's, so its turn reads as the owner's: ${errorMessage(error)}`);
   }
-  await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text, ...(through === undefined ? {} : { throughRestart: through }), asks: asks.map(formatWakeAsk) });
+  await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text, ...(through === undefined ? {} : { throughRestart: through }) }, asks.map(formatWakeAsk));
   return value;
 }
 
 /**
  * A wake the tab's host dropped: logs it with the reason, forgets its text, so a prompt the person types later is never
  * taken for it, and puts back the asks it took, which the wake check removed before the prompt was submitted, so a
- * later check wakes the session for them. A wake whose prompt landed all the same has no text left, and puts none back.
+ * later check wakes the session for them. The host's report alone tells a drop: teamrig's own prompt hook runs for a
+ * prompt another hook refuses too, so it may have taken the text and marked the lines as shown, before this or after.
  */
 export async function dropWake(runtime: CliRuntime, { kit, id, tab }: Pick<WakeTarget, 'kit' | 'id' | 'tab'>, reason: string): Promise<void> {
   const now = runtime.clock.now();
   await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: now, session: id, tab, reason });
-  const dropped = await new WakePrompts(runtime.files, kit.paths.wake).forget(id, tab);
+  const taken = await new WakePrompts(runtime.files, kit.paths.wake).forget(id, tab);
   const asks = new WakeAsks(runtime.files, kit.paths.wakeAsks);
-  for (const text of dropped?.asks ?? []) {
+  for (const text of taken) {
     const ask = parseWakeAsk(text);
     if (ask !== undefined) {
       await asks.post(id, putBackAsk(ask, now));

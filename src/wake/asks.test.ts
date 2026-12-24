@@ -7,14 +7,16 @@ import { MemoryFiles } from '../testing/memory-files.ts';
 import { testTask } from '../testing/task.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import {
+  askLineOf,
   askVerdictOf,
   ASKS_PER_MS,
   asksNowOf,
   formatWakeAsk,
   handedPrompt,
   handedToast,
-  HELD_ASK_FORMAT,
   parseWakeAsk,
+  PUT_BACK_ASK_FORMAT,
+  PUT_BACK_GRACE_MS,
   PUT_BACK_MAX_MS,
   PUT_BACK_MIN_MS,
   putBackAsk,
@@ -91,7 +93,9 @@ describe('WakeAsks', () => {
       '{"v":3,"from":"a","text":"t","at":1}',
       '{"v":3,"from":"a","text":"t","at":1,"quiet":"yes"}',
       '{"v":4,"from":"a","text":"t","at":1}',
-      '{"v":5,"from":"a","text":"t","at":1}',
+      '{"v":4,"from":"a","text":"t","at":1,"droppedAt":2}',
+      '{"v":4,"from":"a","text":"t","at":1,"heldUntil":3}',
+      '{"v":5,"from":"a","text":"t","at":1,"droppedAt":2,"heldUntil":3}',
     ];
     for (const text of damaged) {
       assert.equal(parseWakeAsk(text), undefined, text);
@@ -99,8 +103,9 @@ describe('WakeAsks', () => {
     assert.deepEqual(parseWakeAsk(formatWakeAsk(CLOSED)), CLOSED);
     assert.deepEqual(parseWakeAsk(formatWakeAsk(TIMED)), TIMED);
     assert.deepEqual(parseWakeAsk(formatWakeAsk(QUIET)), QUIET);
-    for (const held of [{ ...CLOSED, heldUntil: AT + MINUTE }, { ...QUIET, heldUntil: AT + MINUTE }]) {
-      assert.deepEqual(parseWakeAsk(formatWakeAsk(held)), held);
+    for (const ask of [CLOSED, QUIET, TIMED]) {
+      const back: WakeAsk = { ...ask, putBack: { droppedAt: AT + MINUTE, heldUntil: AT + 2 * MINUTE } };
+      assert.deepEqual(parseWakeAsk(formatWakeAsk(back)), back);
     }
   });
 
@@ -109,9 +114,9 @@ describe('WakeAsks', () => {
       [WAKE_ASK_FORMAT]: ['at', 'from', 'text', 'v'],
       [TIMED_ASK_FORMAT]: ['at', 'dueAt', 'from', 'line', 'text', 'v'],
       [QUIET_ASK_FORMAT]: ['at', 'from', 'quiet', 'text', 'v'],
-      [HELD_ASK_FORMAT]: ['at', 'from', 'heldUntil', 'quiet', 'text', 'v'],
+      [PUT_BACK_ASK_FORMAT]: ['at', 'droppedAt', 'dueAt', 'from', 'heldUntil', 'line', 'quiet', 'text', 'v'],
     };
-    assert.deepEqual(fieldPaths(parseObject(formatWakeAsk({ ...QUIET, heldUntil: AT }).trim())), written[HELD_ASK_FORMAT]);
+    assert.deepEqual(fieldPaths(parseObject(formatWakeAsk({ ...TIMED, quiet: true, putBack: { droppedAt: AT, heldUntil: AT } }).trim())), written[PUT_BACK_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(QUIET).trim())), written[QUIET_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(CLOSED).trim())), written[WAKE_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(TIMED).trim())), written[TIMED_ASK_FORMAT]);
@@ -147,11 +152,35 @@ describe('asksNowOf', () => {
     }
   });
 
-  it('holds a put-back ask until its time, then takes it as before, a quiet one still spent by a turn meanwhile', async () => {
-    const all = stored({ ...CLOSED, heldUntil: AT + 5 * MINUTE }, { ...QUIET, heldUntil: AT + 3 * MINUTE });
-    assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen), { asks: [], taken: [], spent: [], nextAt: AT + 3 * MINUTE });
-    assert.deepEqual(await asksNowOf(all, AT + 5 * MINUTE, lines().unseen), { asks: all.map((each) => each.ask), taken: all, spent: [], nextAt: undefined });
-    assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen, undefined, AT + 1), { asks: [], taken: [all[1]], spent: [all[1]], nextAt: AT + 5 * MINUTE });
+  const DROPPED = AT + 2 * MINUTE;
+  const back = (ask: WakeAsk, heldUntil: number): WakeAsk => ({ ...ask, putBack: { droppedAt: DROPPED, heldUntil } });
+
+  it('holds a put-back ask of any kind until its time, then takes it unless its line was seen and not shown by the grace after its drop', async () => {
+    const timed: WakeAsk = { ...TIMED, by: { at: AT + MINUTE, line: TIMED.by?.line ?? '' } };
+    const all = stored(back(CLOSED, AT + 5 * MINUTE), back(timed, AT + 4 * MINUTE), back(QUIET, AT + 3 * MINUTE));
+    const inbox = lines();
+    const askedFor: (number | undefined)[] = [];
+    const seen = (...hashes: string[]) => async (notShownBy?: number): Promise<ReadonlySet<string>> => {
+      askedFor.push(notShownBy);
+      return new Set(hashes);
+    };
+    assert.deepEqual(await asksNowOf(all, DROPPED, inbox.unseen, seen()), { asks: [], taken: [], spent: [], nextAt: AT + 3 * MINUTE });
+    assert.deepEqual(askedFor, [], 'the inbox is not read for an ask that is held');
+    assert.deepEqual(await asksNowOf(all, AT + 5 * MINUTE, inbox.unseen, seen()), { asks: all.map((each) => each.ask), taken: all, spent: [], nextAt: undefined });
+    assert.deepEqual(askedFor, [DROPPED + PUT_BACK_GRACE_MS], 'once for one drop');
+    assert.deepEqual(await asksNowOf(all, AT + 5 * MINUTE, inbox.unseen, seen(askLineOf(CLOSED), askLineOf(timed))), { asks: [all[2]?.ask], taken: [all[2], all[0], all[1]], spent: [all[0], all[1]], nextAt: undefined });
+    assert.equal(inbox.calls(), 0, 'a put-back timed ask is not judged by the unseen lines: its dropped prompt may have marked the line as shown');
+    askedFor.length = 0;
+    await asksNowOf(stored(REOPEN, back(CLOSED, AT + 3 * MINUTE)), AT + 5 * MINUTE, inbox.unseen, seen());
+    assert.deepEqual(askedFor, [undefined, DROPPED + PUT_BACK_GRACE_MS], 'a plain ask is judged by every line shown');
+  });
+
+  it('spends a put-back quiet ask by a turn after the grace, not by one up to it, which the dropped prompt may have written', async () => {
+    const all = stored(back(QUIET, AT + 5 * MINUTE));
+    for (const lastTurnAt of [AT + 1, DROPPED, DROPPED + PUT_BACK_GRACE_MS]) {
+      assert.deepEqual(await asksNowOf(all, AT + 3 * MINUTE, lines().unseen, undefined, lastTurnAt), { asks: [], taken: [], spent: [], nextAt: AT + 5 * MINUTE }, String(lastTurnAt - AT));
+    }
+    assert.deepEqual(await asksNowOf(all, AT + 3 * MINUTE, lines().unseen, undefined, DROPPED + PUT_BACK_GRACE_MS + 1), { asks: [], taken: all, spent: all, nextAt: undefined });
   });
 
   it('takes a timed ask due while its line is unseen, else spends it, reading the inbox once', async () => {
@@ -221,13 +250,15 @@ describe('the wake for urgent lines', () => {
 
 describe('putBackAsk', () => {
   it('holds an ask as long again as it is old, a minute at least and 30 minutes at most', () => {
-    for (const [age, wait] of [[0, PUT_BACK_MIN_MS], [8 * MINUTE, 8 * MINUTE], [600 * MINUTE, PUT_BACK_MAX_MS]] as const) {
-      assert.deepEqual(putBackAsk(CLOSED, AT + age), { ...CLOSED, heldUntil: AT + age + wait });
+    for (const [age, wait] of [[0, 60_000], [MINUTE / 2, PUT_BACK_MIN_MS], [8 * MINUTE, 8 * MINUTE], [600 * MINUTE, PUT_BACK_MAX_MS]] as const) {
+      assert.deepEqual(putBackAsk(CLOSED, AT + age), { ...CLOSED, putBack: { droppedAt: AT + age, heldUntil: AT + age + wait } });
     }
   });
 
-  it("moves a timed ask's own time, its line kept, and keeps a quiet one quiet", () => {
-    assert.deepEqual(putBackAsk(TIMED, AT + 10 * MINUTE), { ...TIMED, by: { at: AT + 20 * MINUTE, line: TIMED.by?.line } });
-    assert.deepEqual(putBackAsk(QUIET, AT + 2 * MINUTE), { ...QUIET, heldUntil: AT + 4 * MINUTE });
+  it("keeps a timed ask's own time and line and a quiet one quiet, and a second drop's time in place of the first", () => {
+    assert.deepEqual(putBackAsk(TIMED, AT + 10 * MINUTE), { ...TIMED, putBack: { droppedAt: AT + 10 * MINUTE, heldUntil: AT + 20 * MINUTE } });
+    const once = putBackAsk(QUIET, AT + 2 * MINUTE);
+    assert.deepEqual(once, { ...QUIET, putBack: { droppedAt: AT + 2 * MINUTE, heldUntil: AT + 4 * MINUTE } });
+    assert.deepEqual(putBackAsk(once, AT + 4 * MINUTE), { ...QUIET, putBack: { droppedAt: AT + 4 * MINUTE, heldUntil: AT + 8 * MINUTE } });
   });
 });
