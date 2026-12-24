@@ -15,7 +15,7 @@ import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { ok } from '../testing/hired-team.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
-import { WakeAsks, type StoredWakeAsk } from '../wake/asks.ts';
+import { putBackAsk, WakeAsks, type StoredWakeAsk } from '../wake/asks.ts';
 import { ownerWakeLine } from './commands/owner-wake.ts';
 import { EXIT } from './runtime.ts';
 
@@ -101,6 +101,24 @@ describe('teamrig owner wake (T2298)', () => {
     await asks.remove('alpha', await asks.read('alpha'));
     assert.deepEqual(ok(await kit.run(['owner', 'wake', 'alpha'], (await hostOf(kit, RUNNING)).options)).stdout, [WAKES_ALPHA]);
     assert.equal((await asksOf(kit, 'alpha')).length, 1);
+  });
+
+  it('wakes again at once while an ask of a dropped wake is held back, in its place, and posts no second line once that one is due', async () => {
+    for (const due of [false, true]) {
+      const kit = new CliHarness();
+      await running(kit);
+      ok(await kit.run(['owner', 'wake', 'alpha'], (await hostOf(kit, RUNNING)).options));
+      const asks = new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks'));
+      const pressed = await asks.read('alpha');
+      await asks.remove('alpha', pressed);
+      await asks.post('alpha', putBackAsk(pressed[0]?.ask ?? assert.fail('no ask'), kit.clock.now()));
+      kit.clock.advance(due ? 60_000 : 59_000);
+      const again = ok(await kit.run(['owner', 'wake', 'alpha'], (await hostOf(kit, RUNNING)).options));
+      const left = await asksOf(kit, 'alpha');
+      assert.match(again.stdout.join('\n'), due ? /^ASKED app-alpha \(session alpha\) at 10:00 UTC: / : /^WAKES app-alpha /, `due: ${due}`);
+      assert.deepEqual(left.map(({ ask }) => ask?.putBack !== undefined), [due], `due: ${due}`);
+      assert.equal((await wakeLinesOf(kit, 'alpha')).length, due ? 1 : 2, `due: ${due}`);
+    }
   });
 
   it('refuses a tab in a turn, at a tool call or with a decision put to the person, posting nothing', async () => {

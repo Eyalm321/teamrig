@@ -141,7 +141,7 @@ export async function idleOpen(args: ParsedArgs, runtime: CliRuntime): Promise<E
   const why = reopeningText(step.reopening, teamZone(config, runtime));
   const asks = new WakeAsks(runtime.files, kit.paths.wakeAsks);
   try {
-    const found = await asksNowOf(await asks.read(id), runtime.clock.now(), () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id));
+    const found = await asksNowOf(await asks.read(id), runtime.clock.now(), () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy));
     // The idle pass runs unattended: a reopened tab never pulls the owner away (T2510).
     const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal: terminalOf(config, id), asked: false, focus: 'keep', urgent: found.asks });
     const done = { ...act, ...measured, at: runtime.clock.now() };

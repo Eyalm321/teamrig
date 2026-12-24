@@ -42,7 +42,7 @@ import { steplessHost } from '../testing/shipped-steps.ts';
 import { testPaths } from '../testing/host.ts';
 import { teamConfigOf, teamHomeOf, teamInboxOf } from '../testing/team-tree.ts';
 import { recordingRunner, WAKING_HOST, WAKING_PROGRAM, wakingHosts } from '../testing/waking-host.ts';
-import { WakeAsks } from '../wake/asks.ts';
+import { PUT_BACK_GRACE_MS, WakeAsks } from '../wake/asks.ts';
 import { WakePrompts, type WakePrompt } from '../wake/prompts.ts';
 import type { ProgramRequest } from '../core/program-runner.ts';
 import { PromptMarks, promptMarksDir } from '../restore/prompt-marks.ts';
@@ -1567,9 +1567,10 @@ describe('hook wake-dropped', () => {
 
   it('puts the ask of a dropped wake back, held as long again as it is old, and wakes for it once more then', async () => {
     const { kit, asks, postedAt, text } = await wokenForALine();
-    const heldUntil = kit.clock.now() + 2 * MINUTE;
+    const droppedAt = kit.clock.now();
+    const heldUntil = droppedAt + 2 * MINUTE;
     assert.deepEqual(await drop(kit), { code: 0, stdout: [], stderr: [] });
-    assert.deepEqual((await asks.read('alpha')).map((each) => each.ask), [{ from: 'bravo', text: 'the api is ready', at: postedAt, heldUntil }]);
+    assert.deepEqual((await asks.read('alpha')).map((each) => each.ask), [{ from: 'bravo', text: 'the api is ready', at: postedAt, putBack: { droppedAt, heldUntil } }]);
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: heldUntil }, 'not at once: the same drop may follow');
     kit.clock.advance(2 * MINUTE);
     const again = answerOf(await check(kit));
@@ -1587,18 +1588,47 @@ describe('hook wake-dropped', () => {
     assert.equal((await asks.read('alpha')).length, 1);
   });
 
-  it('puts nothing back once the prompt landed, whatever is said of a drop afterwards', async () => {
-    const { kit, asks, text } = await wokenForALine();
-    const prompted = await kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: text }) });
-    assert.equal(prompted.code, EXIT.ok, prompted.stderr.join('\n'));
-    await drop(kit);
-    assert.deepEqual(await asks.read('alpha'), []);
+  it("wakes again for a dropped wake's line though teamrig's own prompt hook ran for the refused prompt, before the drop's report or after, and the inbox was read since", async () => {
+    const promptHook = async (kit: CliHarness, text: unknown): Promise<void> => {
+      const prompted = await kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: text }) });
+      assert.match(prompted.stdout.join('\n'), /bravo: the api is ready/, 'it marks the line as shown');
+    };
+    const orders: Readonly<Record<string, (kit: CliHarness, text: unknown) => Promise<void>>> = {
+      'prompt hook, then drop': async (kit, text) => {
+        await promptHook(kit, text);
+        await drop(kit);
+      },
+      'drop, then prompt hook': async (kit, text) => {
+        await drop(kit);
+        kit.clock.advance(10 * SECOND);
+        await promptHook(kit, text);
+      },
+      'prompt hook, drop, then inbox read': async (kit, text) => {
+        await promptHook(kit, text);
+        await drop(kit);
+        kit.clock.advance(MINUTE);
+        const read = await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: ALPHA_TAB } });
+        assert.doesNotMatch(read.stdout.join('\n'), /the api is ready/, 'reading does not print it');
+      },
+    };
+    for (const [order, run] of Object.entries(orders)) {
+      const { kit, asks, text } = await wokenForALine();
+      const droppedAt = kit.clock.now();
+      await run(kit, text);
+      assert.equal((await asks.read('alpha')).length, 1, order);
+      kit.clock.advance(droppedAt + 2 * MINUTE - kit.clock.now());
+      const again = answerOf(await check(kit));
+      assert.ok(isRecord(again) && again['kind'] === 'wake', order);
+      assert.equal(again['text'], text, order);
+      assert.deepEqual(await asks.read('alpha'), [], order);
+    }
   });
 
-  it('spends a put-back ask with no wake once the session saw its line at a prompt', async () => {
+  it('spends a put-back ask with no wake once a later prompt showed the session its line', async () => {
     const { kit, asks } = await wokenForALine();
     await drop(kit);
     assert.equal((await asks.read('alpha')).length, 1);
+    kit.clock.advance(PUT_BACK_GRACE_MS + 1);
     const prompted = await kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: 'go on' }) });
     assert.match(prompted.stdout.join('\n'), /bravo: the api is ready/);
     kit.clock.advance(2 * MINUTE);
