@@ -139,7 +139,12 @@ const BY_HAND = [
   '    4. open a new terminal: one opened before this install keeps the PATH it had, without teamrig',
 ];
 const PREVIEW_HAND_OFF = ['STEP hand-off', "  PREVIEW the install's own checks run once it has written, each problem named with its fix", ...BY_HAND];
-const DEFAULT_HAND_OFF = ['STEP hand-off', '  MISSING no teamrig on PATH; fix: start a new session of a host with the teamrig plugin enabled', ...BY_HAND];
+/** The hand-off of a run in `KIT_HOME`, which is not the default kit home. */
+const DEFAULT_HAND_OFF = [
+  'STEP hand-off',
+  "  MISSING no teamrig on PATH; fix: start a new session of a host with the teamrig plugin enabled; a session start adds only the default kit home's folder to your PATH, so for a terminal of your own follow teamrig doctor's cli-path finding",
+  ...BY_HAND,
+];
 const SKIPPED_HAND_OFF = ['STEP hand-off', '  SKIPPED the hand-off: it runs on the kit, whose step failed'];
 const PREVIEW_SELF_CHECK = ['STEP self-check', '  PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI'];
 const OK_SELF_CHECK = ['STEP self-check', '  OK teamrig is set up: the kit home runs it, your PATH holds it and each AI CLI here loads it'];
