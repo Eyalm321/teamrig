@@ -838,8 +838,9 @@ and the task), never the value, so the call is found in the
 transcript with one search; it is audit data, and nothing trims it. A tab whose session is not known (a pane that is
 no member) gets the same task, from the team's lead to the same owner, one per kind, conversation and day: it names the
 tool, the kind and the call's id ("Rotate the private key block a Bash result showed a pane with no team session on
-2026-10-29 (call toolu_01)"), and nothing read from the result, so a URL's accounts are in the incident log alone. When
-the team's config did not load or the register refuses the task, the line says why and asks the model to have
+2026-10-29 (call toolu_01)"), and nothing read from the result, so a URL's accounts are in the incident log alone.
+`teamrig view` and `teamrig redact-exec` run with no known session, as in a person's own terminal, file no task: their
+line asks for the rotation. When the team's config did not load or the register refuses the task, the line says why and asks the model to have
 it filed instead ("ask security to rotate it with a register task (filing one failed: ...)"). The redaction is sent
 either way, and waits at most 3 seconds for another tab filing at that moment. A result is scanned up to 1,000,000
 characters; past them the line adds "Part of the result was past the scan's cap and was not checked.", and a value
