@@ -195,6 +195,8 @@ export interface TeamPaths {
   readonly notes: string;
   /** The team's case records, `C<n>-<slug>.md` each (src/cases/store.ts, #2539). */
   readonly cases: string;
+  /** The recall index's files, its pointer and its build lock (src/recall/index-folder.ts, #2539): derived, so safe to delete. */
+  readonly recall: string;
   /** The verify-loop notices given today (a held start's inbox line, a verify-by reminder), so each is given once a day. */
   readonly verifyNotices: string;
   /** The model notices each session's Stop hook already showed, `<id>.json` each. */
@@ -415,6 +417,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     tasks: join(home, TASKS_FOLDER),
     notes: join(home, 'notes'),
     cases: join(home, 'cases'),
+    recall: join(state, 'recall'),
     verifyNotices: join(state, 'verify-notices.jsonl'),
     modelNotices: join(state, 'model-notices'),
     leaderDigest: join(state, 'leader-digest'),
