@@ -17,7 +17,7 @@ export interface RecallWorld {
 /** Questions that hold a store's own query syntax, or no word at all. */
 const ODD_QUESTIONS: readonly string[] = [
   '', '   ', '"', '"relay', "it's", '*', 'relay*', '-relay', '^relay', 'NEAR(relay loopback)', 'relay NEAR/2 loopback', 'relay AND', 'OR', 'NOT relay', 'title:relay', 'a:b:c', '(relay', ')', '{title}: relay',
-  'relay + loopback', 'relay;--', '\u0000', '\ud800', '\u{1f512}', '%_', '\\',
+  'relay + loopback', 'relay;--', '\u0000', '\ud800', '\u{1f512}', '\u0301', '%_', '\\',
 ];
 
 /**
