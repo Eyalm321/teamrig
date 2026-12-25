@@ -804,7 +804,9 @@ its text) where the host is known to take that replacement, withheld whole where
 only read elsewhere; the parity page names which host does which.
 
 Each kind found gets a priority 1 task to rotate it, filed by the session for the team's `roles.securityReviewer`,
-else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A reviewer
+else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A tool's
+name that is not plain (letters, digits, `_`, `.`, `:` and `-`, at most 128) is written as "a tool's result", and the
+title is shortened to the team's `register.maxTitle`. A reviewer
 in a team above (`app/security`) gets the task in that team's register as the session's ask, and the line names it
 `app/T42`. It is one task per kind, session and day on the team's clock while that task is open: the day's next leak
 of that kind names the same task, and once it is closed (a false positive, say) the next leak gets a new task, so a
@@ -814,8 +816,11 @@ query, and `a login` when the login is itself a secret or a stand-in, so securit
 value. Each kind found is also a line in the team's `state/secret-incidents.jsonl` (the time, the session, the tool,
 the call's `tool_use_id`, the session's transcript, a helper's `agent_id` for a helper's call, the kind, the accounts
 and the task), never the value, so the call is found in the
-transcript with one search; it is audit data, and nothing trims it. When the tab's session is not
-known, its team's config did not load or the register refuses the task, the line says why and asks the model to have
+transcript with one search; it is audit data, and nothing trims it. A tab whose session is not known (a pane that is
+no member) gets the same task, from the team's lead to the same owner, one per kind, conversation and day: it names the
+tool, the kind and the call's id ("Rotate the private key block a Bash result showed a pane with no team session on
+2026-10-29 (call toolu_01)"), and nothing read from the result, so a URL's accounts are in the incident log alone. When
+the team's config did not load or the register refuses the task, the line says why and asks the model to have
 it filed instead ("ask security to rotate it with a register task (filing one failed: ...)"). The redaction is sent
 either way, and waits at most 3 seconds for another tab filing at that moment. A result is scanned up to 1,000,000
 characters; past them the line adds "Part of the result was past the scan's cap and was not checked.", and a value
