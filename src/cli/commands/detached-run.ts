@@ -205,7 +205,8 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
       await close(`${NOT_RUN_LAST}: ${reason}`);
       const text = `${command} ${id} not run: ${what}: ${reason}; log ${log}`;
       // The run it followed woke the session when it did not pass, naming this step, unless that run was quiet: then
-      // nobody was woken for a step asked for loudly, so its own line wakes. One that left no end record is not known.
+      // nobody was woken for a step asked for loudly, so its own line wakes. The same holds for a run that died: a sweep
+      // tells a loud one's death with a wake, a quiet one's without.
       await (unwoken && !quiet ? wake(text) : tell('end', text));
     },
     holdsStep,

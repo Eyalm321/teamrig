@@ -19,13 +19,14 @@ export const RUN_END_KEEP_MS = 24 * 60 * 60 * 1_000;
 
 /**
  * How a detached run ended (T7656), written by the run as it ends, before its run record goes: a step queued after it
- * (`queue --after-run`) waits until this is there, and runs only when its last line is a pass.
+ * (`queue --after-run`) waits until this is there, and runs only when its last line is a pass. A quiet run that died
+ * with none gets one from the sweep that tells its death ({@link DIED_LAST}); a loud one that died has none.
  */
 export interface RunEnd {
   readonly v: typeof RUN_END_FORMAT | typeof RUN_END_QUIET_FORMAT;
   readonly id: string;
   readonly session: string;
-  /** The run's last line: `DONE exit 0`, `FAILED ...`, `REFUSED ...`, `NOT RUN ...`. */
+  /** The run's last line: `DONE exit 0`, `FAILED ...`, `REFUSED ...`, `NOT RUN ...`, or {@link DIED_LAST}. */
   readonly last: string;
   /** An ISO time: when it ended. */
   readonly endedAt: string;
@@ -35,6 +36,9 @@ export interface RunEnd {
 
 /** The last line of a run that passed: what lets a step queued after it run. */
 export const PASSED_LAST = 'DONE';
+
+/** What a sweep keeps as the last line of a quiet run that died before it wrote one. */
+export const DIED_LAST = 'DIED with no end of its own';
 
 /** Whether the run that ended with `end`'s last line passed, so a step queued after it runs. */
 export function passed(end: Pick<RunEnd, 'last'>): boolean {

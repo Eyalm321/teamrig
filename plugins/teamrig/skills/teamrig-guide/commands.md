@@ -9191,7 +9191,7 @@ session's inbox gets nothing when the step starts or passes. When it fails, time
 run after the run it follows, or is found dead later, the inbox gets the one line above, and it wakes no one: you read
 it at your next prompt or start. The run's log and its ledger records are kept as for any step. A quiet run that fails
 names the step queued after it that will not run; when that step was queued without `--quiet`, its own `not run` line
-wakes the session, as the quiet run did not. No `QUEUED` line also means no printed id for a later `--after-run`: the id
+wakes the session, as the quiet run did not, also when the quiet run died with no end of its own. No `QUEUED` line also means no printed id for a later `--after-run`: the id
 is the name of the step's log in `<delivery dir>/detached/`. The lead is still alerted when a step waits long on the
 tasks it follows (`--after`), as that is about those tasks, not the step's end. `--quiet` is refused (exit 64) without
 `--detach`.
