@@ -68,6 +68,28 @@ describe('the sweep of detached queue runs that died (T2742)', () => {
     assert.deepEqual(await alphaWakes(kit), [`alpha: ${DIED.replace('while it waited for its turn', 'while its step ran')}`]);
   });
 
+  it('tells the death of a quiet run in its log and one inbox line, waking no one, and closes its ledger step', async () => {
+    const kit = await withRun(DEAD);
+    await kit.files.write(LEDGER, ledgerLines([START]));
+    await kit.files.write(RECORD, JSON.stringify({ ...OPENED, v: 4, quiet: true }));
+    const died = DIED.replace('while it waited for its turn', 'while its step ran');
+    assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+    assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+    const lines = (kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'alpha.md')) ?? '').split('\n').filter((line) => line.includes(' died '));
+    assert.deepEqual([lines.length, lines[0]?.endsWith(`alpha: ${died}`), await alphaWakes(kit)], [1, true, []]);
+    assert.ok(kit.files.get(LOG)?.endsWith(` DIED ${died}\n`));
+    assert.deepEqual([kit.files.get(RECORD), parseLedger(kit.files.get(LEDGER) ?? '').length], [undefined, 2]);
+  });
+
+  it("warns of a quiet run's death its session's inbox did not take", async () => {
+    const kit = await withRun(DEAD);
+    await kit.files.write(RECORD, JSON.stringify({ ...DEAD, v: 4, quiet: true }));
+    const inbox = join(TEAM_HOME, 'state', 'inbox', 'alpha.md');
+    const files = new FaultyFiles(kit.files).fail('append', inbox, systemError('EACCES', 'EACCES: permission denied')).fail('write', inbox, systemError('EACCES', 'EACCES: permission denied'));
+    const started = await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' }, files });
+    assert.equal(started.stderr[0], `WARN alpha was not told that queue ${ID} died: EACCES: permission denied`);
+  });
+
   it("leaves a live run and another team's run alone", async () => {
     const kit = await withRun(DEAD);
     kit.sessionProcesses.add({ pid: 5150, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig queue --detached-run' });

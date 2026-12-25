@@ -11,6 +11,9 @@ export const RUN_END_SUFFIX = '.end.json';
 /** The end record's format; a field added is a new format (CONTRIBUTING, Stored files). */
 export const RUN_END_FORMAT = 1;
 
+/** The format of a quiet run's end (`queue --detach --quiet`): format 1 and `quiet`. Only such a run is written in it. */
+export const RUN_END_QUIET_FORMAT = 2;
+
 /** How long an end record is kept: a step queued after a run (`queue --after-run`) is queued the same day. */
 export const RUN_END_KEEP_MS = 24 * 60 * 60 * 1_000;
 
@@ -19,13 +22,15 @@ export const RUN_END_KEEP_MS = 24 * 60 * 60 * 1_000;
  * (`queue --after-run`) waits until this is there, and runs only when its last line is a pass.
  */
 export interface RunEnd {
-  readonly v: typeof RUN_END_FORMAT;
+  readonly v: typeof RUN_END_FORMAT | typeof RUN_END_QUIET_FORMAT;
   readonly id: string;
   readonly session: string;
   /** The run's last line: `DONE exit 0`, `FAILED ...`, `REFUSED ...`, `NOT RUN ...`. */
   readonly last: string;
   /** An ISO time: when it ended. */
   readonly endedAt: string;
+  /** Format 2 only: its end woke no one, so a loud step queued after it and not run wakes the session itself. */
+  readonly quiet?: true;
 }
 
 /** The last line of a run that passed: what lets a step queued after it run. */
@@ -58,14 +63,19 @@ export function parseRunEnd(text: string): RunEnd | undefined {
   } catch {
     return undefined;
   }
-  if (!isRecord(value) || value['v'] !== RUN_END_FORMAT) {
+  if (!isRecord(value) || (value['v'] !== RUN_END_FORMAT && value['v'] !== RUN_END_QUIET_FORMAT)) {
+    return undefined;
+  }
+  const quiet = value['v'] === RUN_END_QUIET_FORMAT;
+  if (quiet && value['quiet'] !== true) {
     return undefined;
   }
   const [id, session, last, endedAt] = [stringField(value, 'id'), stringField(value, 'session'), stringField(value, 'last'), stringField(value, 'endedAt')];
   if (id === undefined || session === undefined || last === undefined || endedAt === undefined) {
     return undefined;
   }
-  return { v: RUN_END_FORMAT, id, session, last, endedAt };
+  const end: RunEnd = { v: RUN_END_FORMAT, id, session, last, endedAt };
+  return quiet ? { ...end, v: RUN_END_QUIET_FORMAT, quiet } : end;
 }
 
 /** The end record of run `id`, or undefined while it has none (it still waits or runs, or died with no end). */
