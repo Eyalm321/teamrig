@@ -1,0 +1,405 @@
+import { after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { TempRepo } from '../../tools/lib/temp-repo.ts';
+import { findGitInvocations, type ConfigValue } from '../push-guard/invocations.ts';
+import { parsePush, type PushCommand } from '../push-guard/push.ts';
+import { beforePushes, pushDestination, staysPrivate, type GitAnswer, type PushDestination, type PushPlace, type PushReads } from './push-destination.ts';
+
+const CWD = '/w/app';
+const SECRET = ['tok', 'en', '123'].join('');
+/** An address with a login before its host, joined here so no line of the spec reads as a person's mail address. */
+const at = (login: string, rest: string): string => [login, rest].join('@');
+
+const REMOTE = 'https://github.com/acme/web.git';
+
+/** Config for `origin` at {@link REMOTE}, with `more` keys on top. */
+function repoOf(more: Readonly<Record<string, string>> = {}, branch: string | undefined = 'feature'): PushReads['repo'] {
+  const values: Readonly<Record<string, string>> = { 'remote.origin.url': REMOTE, ...more };
+  return {
+    branch: () => ({ ok: true, value: branch }),
+    config: (_dir, key): ConfigValue => {
+      const value = values[key];
+      return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
+    },
+  };
+}
+
+interface Fake {
+  readonly reads: PushReads;
+  /** Each query git was asked, its words joined. */
+  readonly asked: string[];
+}
+
+/** Git with these push addresses per remote, and these config entries for the address rules. */
+function fake(remotes: Readonly<Record<string, string>> = { origin: `${REMOTE}\n` }, rules = '', more: Partial<PushReads> = {}): Fake {
+  const asked: string[] = [];
+  const git = (_dir: string, args: readonly string[]): GitAnswer => {
+    asked.push(args.join(' '));
+    if (args[0] === 'config') {
+      return { status: rules === '' ? 1 : 0, stdout: rules };
+    }
+    const urls = remotes[args.at(-1) ?? ''];
+    return urls === undefined ? { status: 2, stdout: '' } : { status: 0, stdout: urls };
+  };
+  return { asked, reads: { git, repo: repoOf(), codeHost: 'github.com', platform: 'linux', ...more } };
+}
+
+function pushesOf(line: string, cwd = CWD): PushCommand[] {
+  const found = findGitInvocations(line, { cwd, home: '/u', dialect: 'bash', git: { config: () => ({ kind: 'unset' }) } });
+  return found.invocations.map(parsePush).filter((push) => push !== undefined);
+}
+
+/** Where each push of `line` goes, in order. */
+async function destinations(line: string, reads: PushReads = fake().reads, cwd = CWD): Promise<PushDestination[]> {
+  const pushes = pushesOf(line, cwd);
+  const before = beforePushes(line, { cwd, home: '/u', dialect: 'bash' }, pushes.length);
+  assert.equal(before.length, pushes.length, line);
+  return Promise.all(
+    pushes.map((push, index) => {
+      const ahead = before[index];
+      assert.ok(ahead !== undefined);
+      return pushDestination(push, ahead, reads);
+    }),
+  );
+}
+
+function show(place: PushPlace): string {
+  switch (place.kind) {
+    case 'repo':
+      return place.repo;
+    case 'other-host':
+      return `other ${place.host}${place.port === undefined ? '' : ` port ${place.port}`} ${place.owner} ${place.name}`;
+    case 'local':
+      return 'local';
+    case 'unplaced':
+      return `? ${place.why}`;
+  }
+}
+
+/** The places of the one push in `line`. */
+async function placed(line: string, reads?: PushReads, cwd?: string): Promise<string[]> {
+  const [only, ...more] = await destinations(line, reads, cwd);
+  assert.ok(only !== undefined && more.length === 0, `one push in: ${line}`);
+  return only.places.map(show);
+}
+
+/** The place an address gives as a remote's, checked to be the same when the line types it. */
+async function placeOfAddress(address: string, platform: typeof process.platform = 'linux'): Promise<string> {
+  const cwd = platform === 'win32' ? 'C:/w/app' : CWD;
+  const [named] = await placed('git push origin feature', fake({ origin: `${address}\n` }, '', { platform }).reads, cwd);
+  const typed = fake({}, '', { platform });
+  assert.deepEqual(await placed(`git push '${address}' feature`, typed.reads, cwd), [named], address);
+  assert.deepEqual(typed.asked, [String.raw`config -z --get-regexp ^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl))$`], `git is asked for its rules only: ${address}`);
+  return named ?? '';
+}
+
+describe('pushDestination: each kind of address (#3599 slice 2a, condition 3)', () => {
+  it('places an address on the code host itself on its repository', async () => {
+    for (const address of [
+      'https://github.com/Acme/Web.git',
+      'https://github.com/acme/web',
+      'https://github.com/acme/web/',
+      'https://GitHub.com/acme/web.git',
+      `https://${at(SECRET, 'github.com/acme/web.git')}`,
+      `https://${at(`x-access:${SECRET}`, 'github.com/acme/web.git')}`,
+      `ssh://${at('git', 'github.com/acme/web.git')}`,
+      at('git', 'github.com:acme/web.git'),
+    ]) {
+      assert.equal(await placeOfAddress(address), 'acme/web', address);
+    }
+  });
+
+  it('takes the code host from its caller', async () => {
+    const { reads } = fake({ origin: `https://git.example.com/acme/web\n${REMOTE}\n` }, '', { codeHost: 'git.example.com' });
+    assert.deepEqual(await placed('git push origin', reads), ['acme/web', 'other github.com acme web']);
+  });
+
+  it('places a plain address on another host there, a host that only looks like the code host included', async () => {
+    for (const [address, place] of [
+      ['https://git.example.com/acme/web.git', 'other git.example.com acme web'],
+      ['https://git.example.com:8443/acme/web', 'other git.example.com port 8443 acme web'],
+      [`ssh://${at('git', 'git.example.com:2222/acme/team/web.git')}`, 'other git.example.com port 2222 acme/team web'],
+      [at('git', 'git.example.com:acme/web.git'), 'other git.example.com acme web'],
+      ['git.example.com:/srv/web.git', 'other git.example.com srv web'],
+      ['https://github.com.example.invalid/acme/web', 'other github.com.example.invalid acme web'],
+      [at('git', 'github.com.example.invalid:acme/web.git'), 'other github.com.example.invalid acme web'],
+      ['https://www.github.com/acme/web', 'other www.github.com acme web'],
+    ] as const) {
+      assert.equal(await placeOfAddress(address), place, address);
+    }
+  });
+
+  it('places a path on this host as local, and no share or file address with a host', async () => {
+    for (const path of ['/srv/git/web.git', './web.git', '../web', '.', 'file:///srv/git/web.git']) {
+      assert.equal(await placeOfAddress(path), 'local', path);
+    }
+    for (const path of ['C:/git/web.git', 'file:///C:/git/web.git', '../web']) {
+      assert.equal(await placeOfAddress(path, 'win32'), 'local', path);
+    }
+    for (const path of ['//server/git/web.git', '\\\\server\\git\\web.git', 'file://server/git/web.git', 'file:////server/git/web.git']) {
+      assert.match(await placeOfAddress(path), /^\? the (?:path is off|file address names)/, path);
+      assert.match(await placeOfAddress(path, 'win32'), /^\? the (?:path is off|file address names)/, path);
+    }
+  });
+
+  it('leaves every other address unplaced, saying why', async () => {
+    for (const [address, why] of [
+      [at('git', 'work-host:acme/web.git'), /alias of the ssh config/],
+      [at('git', 'github.com-work:acme/web.git'), /alias of the ssh config/],
+      ['C:/git/web.git', /alias of the ssh config/],
+      ['ext::ssh acme/web', /remote helper/],
+      ['http://github.com/acme/web', /no https, ssh or file address/],
+      ['git://github.com/acme/web', /no https, ssh or file address/],
+      [at(at('git', 'github.com'), 'git.example.com:acme/web'), /form the check cannot read/],
+      [`https://${at('github.com', 'git.example.com/acme/web')}`, /login of the address looks like a host/],
+      [`https://${at('x#', 'github.com/acme/web')}`, /login of the address looks like a host/],
+      [`https://${at('x', at('y', 'github.com/acme/web'))}`, /form the check cannot read/],
+      ['https://git.example.com\\x/acme/web', /form the check cannot read/],
+      ['https://github.com:8443/acme/web', /reaches the code host in a form/],
+      [`ssh://${at('git', 'github.com:22/acme/web')}`, /reaches the code host in a form/],
+      ['ssh://github.com/acme/web', /reaches the code host in a form/],
+      ['https://github.com/acme/team/web', /reaches the code host in a form/],
+      ['https://github.com/web', /no plain owner and repository/],
+      ['https://github.com/acme/..', /no plain owner and repository/],
+      ['https://github.com/acme/w%65b', /no plain owner and repository/],
+      ['https://github.com/acme/.git', /no plain owner and repository/],
+    ] as const) {
+      assert.match(await placeOfAddress(address), why, address);
+    }
+  });
+
+  it('names no address and no key in any reason', async () => {
+    for (const address of [
+      at('git', `${SECRET}:acme/web`),
+      `https://${at(`github.com:${SECRET}`, 'git.example.com/acme/web')}`,
+      `https://${at(SECRET, 'github.com:8443/acme/web')}`,
+      `https://${at(SECRET, 'github.com/web')}`,
+      `ftp://${at(SECRET, 'git.example.com/acme/web')}`,
+      `ext::${SECRET}`,
+      `//${SECRET}/web`,
+    ]) {
+      const place = await placeOfAddress(address);
+      assert.match(place, /^\? /, address);
+      assert.doesNotMatch(place, /token|github|example|acme|:\/\//, place);
+    }
+  });
+});
+
+describe('pushDestination: which remote the push names', () => {
+  it("takes the line's remote, else its --repo value, else the one git picks for the branch", async () => {
+    const remotes = { origin: `${REMOTE}\n`, fork: 'https://github.com/me/web\n' };
+    assert.deepEqual(await placed('git push fork feature', fake(remotes).reads), ['me/web']);
+    assert.deepEqual(await placed('git push --repo=fork', fake(remotes).reads), ['me/web']);
+    assert.deepEqual(await placed('git push --repo=fork origin', fake(remotes).reads), ['acme/web']);
+    assert.deepEqual(await placed('git push', fake(remotes).reads), ['acme/web']);
+    assert.deepEqual(await placed('git push', fake(remotes, '', { repo: repoOf({ 'branch.feature.pushRemote': 'fork' }) }).reads), ['me/web']);
+    assert.deepEqual(await placed('git push', fake(remotes, '', { repo: repoOf({ 'remote.pushDefault': 'fork' }, undefined) }).reads), ['me/web']);
+  });
+
+  it('gives no git command an address, wherever it stands', async () => {
+    const address = `https://${at(SECRET, 'github.com/me/web')}`;
+    const fromConfig = fake({}, '', { repo: repoOf({ 'branch.feature.remote': address }) });
+    assert.deepEqual(await placed('git push', fromConfig.reads), ['me/web']);
+    const fromOption = fake({});
+    assert.deepEqual(await placed(`git push --repo=${address}`, fromOption.reads), ['me/web']);
+    assert.ok([...fromConfig.asked, ...fromOption.asked].every((query) => query.startsWith('config -z ') && !query.includes(SECRET)));
+  });
+
+  it('gives every push address of a remote, one public making the push public (condition 4)', async () => {
+    const reads = fake({ origin: 'https://github.com/acme/notes\n/srv/git/notes.git\nhttps://github.com/acme/web\n' }).reads;
+    const [found] = await destinations('git push origin', reads);
+    assert.deepEqual(found?.places.map(show), ['acme/notes', 'local', 'acme/web']);
+    const places = found?.places ?? [];
+    assert.equal(staysPrivate(places, (repo) => repo === 'acme/notes'), false);
+    assert.equal(staysPrivate(places, () => true), true);
+    assert.equal(staysPrivate(places.slice(0, 2), (repo) => repo === 'acme/notes'), true);
+    assert.equal(staysPrivate([{ kind: 'unplaced', why: 'x' }], () => true), false);
+    assert.equal(staysPrivate([{ kind: 'other-host', host: 'git.example.com', port: undefined, owner: 'acme', name: 'web' }], () => true), false);
+    assert.equal(staysPrivate([], () => true), false);
+  });
+
+  it('leaves the push unplaced when git gives no answer, passing none of its words on', async () => {
+    const silent: PushReads['git'] = () => ({ status: null, stdout: '' });
+    assert.deepEqual(await placed('git push nowhere'), ['? git could not tell the address of the remote']);
+    assert.deepEqual(await placed('git push origin', fake({}, '', { git: silent }).reads), ['? git could not tell the address of the remote']);
+    assert.deepEqual(await placed(`git push ${REMOTE}`, fake({}, '', { git: silent }).reads), ['? git could not tell whether its config rewrites the address']);
+    const noBranch: PushReads['repo'] = { ...repoOf(), branch: () => ({ ok: false, reason: SECRET }) };
+    const badConfig: PushReads['repo'] = { ...repoOf(), config: () => ({ kind: 'unreadable', reason: SECRET }) };
+    for (const repo of [noBranch, badConfig]) {
+      assert.deepEqual(await placed('git push', fake({}, '', { repo }).reads), ['? git could not tell which remote the push goes to']);
+    }
+  });
+
+  it('leaves a remote only known when the line runs unplaced, not a refspec', async () => {
+    for (const line of ['git push "$R" feature', 'git push --repo "$R"', 'git push -o $X origin feature', 'git push --receive-pack $X origin feature', 'git push or*']) {
+      assert.deepEqual(await placed(line), ['? the remote is only known when the line runs'], line);
+    }
+    assert.deepEqual(await placed('git push origin "$B"'), ['acme/web']);
+    // A word before the remote may be several, whatever follows the remote; one after it moves no remote.
+    const words = ['--receive-pack=$X', '--receive-pack $X', '--force-with-lease=$X', '--receive-pack=x*', '-o $X'];
+    const before = [...words.map((word) => `git push ${word} origin "$B"`), 'git subtree push -P $X origin main'];
+    const behind = [...words.map((word) => `git push origin ${word} "$B"`), 'git push origin "$A" $B', 'git push origin $A --repo "$B"', 'git subtree push -P lib origin "$B"'];
+    const read = (lines: readonly string[]): Promise<string[]> => Promise.all(lines.map(async (line) => `${line}: ${(await placed(line)).join()}`));
+    assert.deepEqual(await read(before), before.map((line) => `${line}: ? the remote is only known when the line runs`));
+    assert.deepEqual(await read(behind), behind.map((line) => `${line}: acme/web`));
+    assert.deepEqual(await placed("git push ''"), ['? the line names an empty remote']);
+  });
+
+  it('leaves an address a rule would rewrite unplaced for a push command that applies no rules', async () => {
+    const { reads } = fake({}, 'url.https://github.com/me/.insteadof\nhttps://github.com/acme/\0');
+    assert.deepEqual(await placed(`git push ${REMOTE} main`, reads), ['me/web']);
+    assert.deepEqual(await placed(`git subtree push -P lib ${REMOTE} main`, reads), ['me/web']);
+    for (const command of ['send-pack', 'http-push']) {
+      assert.deepEqual(await placed(`git ${command} ${REMOTE} main`, reads), ['? the config rewrites the address, but not for this push command'], command);
+      assert.deepEqual(await placed(`git ${command} https://github.com/other/web main`, reads), ['other/web'], command);
+    }
+  });
+
+  it('adds an unplaced one when the push sends submodules too', async () => {
+    assert.deepEqual(await placed('git push --recurse-submodules=on-demand origin'), ['acme/web', '? the push also sends submodules, each to a remote of its own']);
+    assert.deepEqual(await placed('git push --recurse-submodules=check origin'), ['acme/web']);
+    assert.deepEqual(await placed('git push --no-recurse-submodules origin'), ['acme/web']);
+  });
+
+  it('asks git nothing in a folder it cannot name or off this host', async () => {
+    for (const [line, platform, why] of [
+      ['cd "$D" && git push origin', 'linux', /folder it runs in is only known/],
+      // A share is on no drive of a Windows host under the path rules of every host the spec runs on.
+      ['cd //server/share/app && git push origin', 'win32', /off this host's drives/],
+    ] as const) {
+      const { reads, asked } = fake(undefined, '', { platform });
+      assert.match((await placed(line, reads)).join(), why, line);
+      assert.deepEqual(asked, [], line);
+    }
+  });
+});
+
+describe('beforePushes: what the line does ahead of the push (condition 5)', () => {
+  const MAY_MOVE = '? an earlier command on the line may change where git pushes';
+
+  it('leaves the push unplaced after a command that may change where it goes, and not before one', async () => {
+    for (const command of [
+      'git remote set-url origin x',
+      'git -C /w/app remote add y z',
+      'git config remote.origin.url x',
+      'git clone x y',
+      'git init',
+      'git some-alias',
+      'git $X origin',
+      '$G remote add y z',
+      'export GIT_COMMON_DIR=/x',
+      'export HOME=/x',
+      'XDG_CONFIG_HOME=/x git fetch',
+    ]) {
+      assert.deepEqual(await placed(`${command} && git push origin feature`), [MAY_MOVE], command);
+      assert.deepEqual(await placed(`git push origin feature && ${command}`), ['acme/web'], command);
+    }
+    assert.deepEqual(await placed('HOME=/x git push origin feature'), [MAY_MOVE]);
+  });
+
+  it('leaves a push that brings git config of its own unplaced', async () => {
+    for (const line of ['git -c remote.origin.url=x push origin', 'export GIT_CONFIG_COUNT=1; git push origin']) {
+      assert.match((await placed(line)).join(), /^\? (?:the line sets git config for the push|an earlier command)/, line);
+    }
+  });
+
+  it('places a push after a commit, an add or a tag as usual, whatever their words', async () => {
+    for (const line of ['git commit -m "$M" && git push origin', 'git add config remote && git commit -m init && git push', 'git tag "v$V" && git push origin --tags', 'git push origin config']) {
+      assert.deepEqual(await placed(line), ['acme/web'], line);
+    }
+  });
+
+  it('reads each push of a line by what comes before it', async () => {
+    const found = await destinations('git push origin a; git remote set-url origin x; git push origin b');
+    assert.deepEqual(found.map(({ places }) => places.map(show)), [['acme/web'], [MAY_MOVE]]);
+  });
+
+  it('counts all the line does when it cannot tell which push comes when', () => {
+    const line = 'git push origin a; git remote set-url origin x';
+    const context = { cwd: CWD, home: '/u', dialect: 'bash' } as const;
+    assert.deepEqual(beforePushes(line, context, 1).map(({ placing }) => placing), [false]);
+    assert.deepEqual(beforePushes(line, context, 2).map(({ placing }) => placing), [true, true]);
+    assert.deepEqual(beforePushes(line, context, 0), []);
+  });
+
+  it('leaves a push that names no remote unplaced after a change of branch, and one that names it placed', async () => {
+    for (const command of ['git checkout other', 'git switch -c new', 'git stash branch new', 'git branch -u fork/x', 'git push -u fork x', 'gh pr checkout 7']) {
+      const last = (line: string): Promise<string[]> => destinations(line).then((found) => found.at(-1)?.places.map(show) ?? []);
+      assert.deepEqual(await last(`${command} && git push`), ['? an earlier command on the line may change the branch, which picks the remote'], command);
+      assert.deepEqual(await last(`${command} && git push origin`), ['acme/web'], command);
+    }
+    for (const command of ['git branch --show-current', 'git stash', 'git stash push -m branch']) {
+      assert.deepEqual(await placed(`${command} && git push`), ['acme/web'], command);
+    }
+  });
+
+  it('marks the text of a push after a program that makes commits, not its place', async () => {
+    const read = async (line: string): Promise<unknown> => (await destinations(line)).map(({ places, textUnread }) => [places.map(show).join(), textUnread]);
+    for (const command of ['npm version patch', 'npm --prefix sub version patch', 'gh pr checkout 7', 'gh -R acme/web pr checkout 7', 'npx standard-version', 'cargo release']) {
+      assert.deepEqual(await read(`${command} && git push origin`), [['acme/web', true]], command);
+      assert.deepEqual(await read(`git push origin && ${command}`), [['acme/web', false]], command);
+    }
+    for (const command of ['npm view web version', 'npm test', 'gh pr view 7', 'git commit -m x']) {
+      assert.deepEqual(await read(`${command} && git push origin`), [['acme/web', false]], command);
+    }
+  });
+});
+
+describe('pushDestination with git itself', () => {
+  const repo = new TempRepo('push-destination').init();
+  after(() => repo.remove());
+  const answer = (dir: string, args: readonly string[]): GitAnswer => {
+    const run = spawnSync('git', args, { cwd: dir, env: repo.env, encoding: 'utf8' });
+    return { status: run.status, stdout: run.stdout };
+  };
+  const reads: PushReads = { git: answer, repo: repoOf(), codeHost: 'github.com', platform: 'linux' };
+  const global = repo.env['GIT_CONFIG_GLOBAL'] ?? '';
+
+  it("answers for a typed address as get-url does for the same address of a remote, over git's address rules", async () => {
+    const address = 'https://a.example.com/acme/web';
+    const cases: readonly (readonly (readonly [base: string, rule: string, prefix: string])[])[] = [
+      [],
+      [['https://b.example.com/', 'insteadOf', 'https://a.example.com/']],
+      [['https://b.example.com/', 'pushInsteadOf', 'https://a.example.com/']],
+      [['https://b.example.com/', 'insteadOf', 'https://a.example.com/acme/'], ['https://c.example.com/x/', 'pushInsteadOf', 'https://a.example.com/']],
+      [['https://b.example.com/x/', 'insteadOf', 'https://a.example.com/acme/'], ['https://c.example.com/', 'insteadOf', 'https://a.example.com/']],
+      [['https://c.example.com/', 'pushInsteadOf', 'https://a.example.com/'], ['https://b.example.com/x/', 'pushInsteadOf', 'https://a.example.com/acme/']],
+      [['https://b.example.com/', 'insteadOf', 'https://a.example.com/'], ['https://c.example.com/', 'insteadOf', 'https://a.example.com/']],
+      [['https://b.example.com/', 'insteadOf', 'other:'], ['https://c.example.com/', 'insteadOf', 'https://a.example.com/'], ['https://b.example.com/', 'insteadOf', 'https://a.example.com/']],
+      [['/srv/git/', 'pushInsteadOf', 'https://a.example.com/']],
+      [['https://b.example.com/', 'insteadOf', 'https://other.example.com/']],
+    ];
+    const seen = new Set<string>();
+    repo.git('remote', 'add', 'same', address);
+    for (const rules of cases) {
+      rules.forEach(([base, rule, prefix]) => repo.git('config', '--add', `url.${base}.${rule}`, prefix));
+      const named = await placed('git push same feature', reads, repo.dir);
+      assert.deepEqual(await placed(`git push ${address} feature`, reads, repo.dir), named, JSON.stringify(rules));
+      named.forEach((place) => seen.add(place));
+      new Set(rules.map(([base]) => base)).forEach((base) => repo.git('config', '--remove-section', `url.${base}`));
+    }
+    assert.deepEqual([...seen].sort(), ['local', 'other a.example.com acme web', 'other b.example.com acme web', 'other b.example.com x web', 'other c.example.com x/acme web']);
+  });
+
+  it('reads the push addresses of a remote, several of them included', async () => {
+    repo.git('remote', 'add', 'many', REMOTE);
+    repo.git('config', '--add', 'remote.many.pushurl', 'https://github.com/acme/one');
+    repo.git('config', '--add', 'remote.many.pushurl', 'https://github.com/acme/two');
+    assert.deepEqual(await placed('git push many', reads, repo.dir), ['acme/one', 'acme/two']);
+  });
+
+  it('leaves a remote only the global config names unplaced, and an address that is a remote by name', async () => {
+    const set = spawnSync('git', ['config', '--file', global, 'remote.shared.url', REMOTE], { cwd: repo.dir, env: repo.env });
+    assert.equal(set.status, 0);
+    assert.deepEqual(await placed('git push shared', reads, repo.dir), ['? git could not tell the address of the remote']);
+    repo.git('config', 'remote.team/web.url', REMOTE);
+    assert.deepEqual(await placed('git push team/web', reads, repo.dir), ['? a remote of the repository has the address as its name']);
+  });
+
+  it('leaves a typed address unplaced when a rule of the config has no value', async () => {
+    const broken = repo.write('.git/broken', '[url "https://b.example.com/"]\n\tinsteadOf\n');
+    const git: PushReads['git'] = (dir, args) => (args[0] === 'config' ? answer(dir, ['config', '--file', broken, ...args.slice(1)]) : answer(dir, args));
+    assert.deepEqual(await placed(`git push ${REMOTE}`, { ...reads, git }, repo.dir), ['? the git config holds an address rule with no value']);
+  });
+});

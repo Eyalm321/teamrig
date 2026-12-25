@@ -188,9 +188,48 @@ const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
 
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command: string, context: ProgramsContext): LineRuns {
-  const runs: LineRuns = { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
-  visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
+  const runs = noRuns();
+  walkLine(command, context, runs);
   return runs;
+}
+
+/**
+ * What `command` runs, cut before each program `picks` names: the first part is all that comes before the first pick,
+ * each next one a pick with what follows it up to the next. What a command sets for the program it starts
+ * (`NAME=v cmd`) stands in the part before that program. Each run is in one part, so reading them all costs one walk.
+ */
+export function runsCutBefore(command: string, context: ProgramsContext, picks: (run: ProgramRun) => boolean): LineRuns[] {
+  const parts: LineRuns[] = [];
+  const walk: Walk = {
+    ...noRuns(),
+    starting: (run) => {
+      if (picks(run)) {
+        parts.push(takenRuns(walk));
+      }
+    },
+  };
+  walkLine(command, context, walk);
+  return [...parts, takenRuns(walk)];
+}
+
+/** The runs a walk adds to; `starting` hears of each program just before it joins them. */
+interface Walk extends LineRuns {
+  readonly starting?: (run: ProgramRun) => void;
+}
+
+function noRuns(): LineRuns {
+  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+}
+
+/** Takes what `runs` holds, leaving it empty. */
+function takenRuns(runs: LineRuns): LineRuns {
+  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves } = runs;
+  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0) };
+  return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
+}
+
+function walkLine(command: string, context: ProgramsContext, runs: Walk): void {
+  visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
 }
 
 /** The programs `command` starts, in the order it starts them. */
@@ -203,7 +242,7 @@ export function programsOf(command: string, context: ProgramsContext): ProgramRu
  * `scope` says who started the script; `outlet` takes the output of its commands that send it nowhere else;
  * `fed` is true when the command that started it has a fed stdin, which its own commands inherit.
  */
-function visitScript(script: ShellWord, dialect: ShellDialect, location: Location, depth: number, scope: Scope, runs: LineRuns, outlet: Outlet, fed: boolean): void {
+function visitScript(script: ShellWord, dialect: ShellDialect, location: Location, depth: number, scope: Scope, runs: Walk, outlet: Outlet, fed: boolean): void {
   if (depth > MAX_SCRIPT_DEPTH) {
     return;
   }
@@ -272,7 +311,7 @@ function visitCommand(
   location: Location,
   depth: number,
   scope: Scope,
-  runs: LineRuns,
+  runs: Walk,
 ): Visited | undefined {
   if (location.apply(command.words, dialect)) {
     runs.moves.push(command.words);
@@ -309,6 +348,7 @@ function visitCommand(
       captured: launched.captured,
       substitution: outlet.substitution,
     };
+    runs.starting?.(run);
     runs.programs.push(run);
     visitPackaged(run, launched.env, command, inlet, outlet, inner, depth, runs);
     return { launched, run, bare: undefined };
@@ -337,7 +377,7 @@ function visitCommand(
  * script, in every dialect it may run in. Each run it finds names the outermost runner in `packageRunner`; a shell
  * the line names that the walker cannot read is kept in `foreignShells`.
  */
-function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: LineRuns): void {
+function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
   const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
   for (const start of starts) {
