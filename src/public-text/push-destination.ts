@@ -6,6 +6,7 @@ import { GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import { pushRemoteOf } from '../push-guard/mirror-remote.ts';
 import type { PushCommand, RepoState } from '../push-guard/push.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
+import { onlyShowsConfig } from './config-reads.ts';
 
 /**
  * Where a push goes, for the public-text check (#3599 slice 2a): every address git would send it to, as a place the
@@ -118,7 +119,7 @@ function changesBranch(run: ProgramRun): boolean {
 /** `before` with what `runs` add to it. */
 function and(before: BeforePush, runs: LineRuns): BeforePush {
   return {
-    placing: before.placing || placementInDoubt(runs, PUSH_PLACING),
+    placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING),
     branch: before.branch || runs.programs.some(changesBranch),
     commits: before.commits || runs.programs.some((run) => COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
   };

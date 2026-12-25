@@ -298,6 +298,14 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     assert.deepEqual(await placed('HOME=/x git push origin feature'), [MAY_MOVE]);
   });
 
+  it('places a push as usual after a command that only shows remotes or config, unless the line also moves the config', async () => {
+    for (const command of ['git remote -v', 'git remote get-url origin', 'git config --get user.name', 'git config user.email']) {
+      assert.deepEqual(await placed(`${command} && git push origin feature`), ['acme/web'], command);
+      assert.deepEqual(await placed(`export HOME=/x; ${command}; git push origin feature`), [MAY_MOVE], command);
+      assert.deepEqual(await placed(`${command}; git remote set-url origin x; git push origin feature`), [MAY_MOVE], command);
+    }
+  });
+
   it('leaves a push that brings git config of its own unplaced', async () => {
     for (const line of ['git -c remote.origin.url=x push origin', 'export GIT_CONFIG_COUNT=1; git push origin']) {
       assert.match((await placed(line)).join(), /^\? (?:the line sets git config for the push|an earlier command)/, line);
