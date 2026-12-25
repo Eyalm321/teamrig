@@ -9182,8 +9182,19 @@ dispatcher never drops it. When the run before it passed (`DONE`), that run's en
 `next: <id> runs now`, and the step joins the line. When it failed, timed out, was refused or died with no end of
 its own, its waking end line adds `<id>, queued after it, will not run`, and the step ends `NOT RUN` with a
 `queue <id> not run: ...` line that wakes no one. So the session wakes at the chain's last end or its first
-failure. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
+failure, and also at the pass of a run whose next step is `--quiet`: that step wakes no one, so the end line of the run
+before it, which still names it next, wakes the session. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
 run of the same session holds, waiting, running or ended in the last day.
+
+For a detached step whose pass you need not hear of, add `--quiet`. The command prints no `QUEUED` line, and the
+session's inbox gets nothing when the step starts or passes. When it fails, times out, is refused or withdrawn, is not
+run after the run it follows, or is found dead later, the inbox gets the one line above, and it wakes no one: you read
+it at your next prompt or start. The run's log and its ledger records are kept as for any step. A quiet run that fails
+names the step queued after it that will not run; when that step was queued without `--quiet`, its own `not run` line
+wakes the session, as the quiet run did not. No `QUEUED` line also means no printed id for a later `--after-run`: the id
+is the name of the step's log in `<delivery dir>/detached/`. The lead is still alerted when a step waits long on the
+tasks it follows (`--after`), as that is about those tasks, not the step's end. `--quiet` is refused (exit 64) without
+`--detach`.
 
 Everything after `--` is the command, read as `teamrig test` reads it: one quoted word runs as a shell line, several
 run as one command with each word passed as is, and a word that is only `&&`, `||` or `;` is REFUSED (exit 64) before
@@ -9260,8 +9271,11 @@ Flags:
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
   the session's inbox (see above); refused with `--pre-push` and under a live host lock (exit 64).
 - `--after-run <id>`: with `--detach`, park the step until detached run `<id>` of the same session ends, and run it
-  only when that run passed, so a chain of steps wakes the session at its last end or first failure (see above);
+  only when that run passed, so a chain of steps wakes the session at its last end or first failure, or at the
+  pass of a run whose next step is `--quiet` (see above);
   refused (exit 64) without `--detach`, for a value that is not a run id, and for an id no run of the session holds.
+- `--quiet`: with `--detach`, print no `QUEUED` line and post nothing when the step starts or passes; any other end
+  leaves one inbox line that wakes no one (see above); refused without `--detach` (exit 64).
 - `--detached-run <id>`: the hidden run `--detach` or a hand-over starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the
