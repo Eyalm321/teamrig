@@ -80,6 +80,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   tasks: team(true),
   cases: team(true),
   notes: team(true),
+  // Built from the team's files, so a moved team builds its own.
+  recall: machine(true),
   verifyNotices: machine(),
   modelNotices: machine(true),
   leaderDigest: machine(true),
