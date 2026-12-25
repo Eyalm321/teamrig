@@ -25,6 +25,12 @@ export interface Leak {
   readonly accounts: ReadonlyMap<string, readonly string[]>;
   /** The kinds every hit of which was taken for a test fixture (T5803): logged as such, with no task filed. */
   readonly fixtures: ReadonlySet<string>;
+  /**
+   * Whether a leak whose session is not known gets a task from the team's lead: true for a tool's result, which a model
+   * asked for; false for a command's own output, which may be a person's at a terminal, so its line asks for the
+   * rotation instead.
+   */
+  readonly fileUnknown: boolean;
 }
 
 /** How long the redactor waits for another tab's rotation filing: the hook has 15 s, and its redaction must not wait on this. */
@@ -41,7 +47,8 @@ const every = (leak: Leak, problem: string): readonly Rotation[] => leak.kinds.m
  * a task for that day names that task again while it is still active; a closed one (a false positive, say) gets a new
  * task, so a real leak later that day is never folded into a task no one works (T1545). A tab whose session is not known
  * (a pane that is no member) has its task filed by the team's lead, one per kind, conversation and day, which names the
- * tool, the kind and the call, and leaves the accounts to the log, as they are read from the result. Nothing here throws: a filing
+ * tool, the kind and the call, and leaves the accounts to the log, as they are read from the result; with
+ * `leak.fileUnknown` off it is that kind's problem instead. Nothing here throws: a filing
  * that fails is that kind's problem, and the redaction is sent either way.
  */
 export async function fileRotations(runtime: CliRuntime, event: HookEvent, leak: Leak): Promise<readonly Rotation[]> {
@@ -79,7 +86,9 @@ async function rotateEach(runtime: CliRuntime, team: TeamScope, session: string 
     const named = accounts === undefined ? {} : { accounts };
     const rotation: Rotation = leak.fixtures.has(kind)
       ? { kind, fixture: true }
-      : await rotationOf(runtime, team, { by: session === undefined ? { transcript: call.transcript, callId: call.toolUseId } : { session }, tool: leak.tool, kind, ...named }, incidents, zone);
+      : session === undefined && !leak.fileUnknown
+        ? { kind, problem: "this tab's session is not known" }
+        : await rotationOf(runtime, team, { by: session === undefined ? { transcript: call.transcript, callId: call.toolUseId } : { session }, tool: leak.tool, kind, ...named }, incidents, zone);
     rotations.push(rotation);
     const outcome = 'task' in rotation ? { task: rotation.task } : 'fixture' in rotation ? { fixture: true as const } : {};
     const incident: SecretIncident = { at: now.toISOString(), ...(session === undefined ? {} : { session }), tool: leak.tool, ...call, kind, ...named, ...outcome };
