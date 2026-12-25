@@ -1,0 +1,144 @@
+import { join } from 'node:path';
+import { caseFileId, type CaseStore } from '../cases/store.ts';
+import type { Files } from '../core/files.ts';
+import { errorCode, errorMessage } from '../core/guards.ts';
+import type { TeamPaths } from '../core/home.ts';
+import { skillFolders } from '../doctor/context-files.ts';
+import { memoryFilePaths } from '../memory/files.ts';
+import type { HostPaths } from '../ports/host/index.ts';
+import type { Task } from '../register/fold.ts';
+import { isImportSource } from '../register/model.ts';
+import { REVIEW_ORDER } from '../register/review.ts';
+import type { RegisterSnapshot } from '../register/snapshot.ts';
+import { descriptionOf, splitFrontmatter } from '../skills/lint.ts';
+import { SKILL_NAME, SkillDir } from '../skills/store.ts';
+import type { RecallDocument, SourceRead } from './documents.ts';
+import type { RecallSourceName, SkippedDocument } from './recall-index.ts';
+
+export interface SourceDeps {
+  readonly files: Files;
+  readonly cases: CaseStore;
+  readonly paths: Pick<TeamPaths, 'cases' | 'skills'>;
+  readonly userHome: string;
+  /** The project folder the team's sessions start in. */
+  readonly project: string;
+  /** The folders of each AI CLI the team uses. */
+  readonly hosts: readonly Pick<HostPaths, 'memoryFolder' | 'memoryIndex' | 'projectSkills'>[];
+  /** Every task ever written (`Register.history`): old finished tasks are what recall is for. */
+  history(): Promise<{ readonly state: Pick<RegisterSnapshot['state'], 'tasks'> }>;
+}
+
+/**
+ * A quoted line, which is how a text marks words it did not write: `>` first on the line, or after a list mark or a
+ * label (`Evidence: > ...`). Marking too much is the safe side.
+ */
+const QUOTED_LINE = /^[^\S\r\n]*(?:(?:[-*+]|\d+[.)]|[A-Z][\w ]{0,30}:)[^\S\r\n]+)*>/m;
+
+const CHANGED = 'it changed while it was read';
+
+/** Every source of the team, read. The register's history is read once, for the tasks and for which an import wrote. */
+export async function readSources(deps: SourceDeps): Promise<readonly SourceRead[]> {
+  const tasks = [...(await deps.history()).state.tasks.values()];
+  const imported = new Set(tasks.filter((task) => isImportSource(task.source)).map((task) => task.id));
+  return [await readCases(deps, imported), await readMemory(deps), await readSkills(deps), readTasks(tasks)];
+}
+
+/** The confirmed case records. One about an imported task may hold that task's title, so it is marked outside. */
+async function readCases({ files, cases, paths }: SourceDeps, imported: ReadonlySet<string>): Promise<SourceRead> {
+  const { headers, skipped: unreadable } = await cases.list({ status: 'confirmed' });
+  const names = await files.list(paths.cases);
+  const documents: RecallDocument[] = [];
+  const skipped = unreadable.map(({ file, why }) => ({ path: join(paths.cases, file), why }));
+  for (const { id } of headers) {
+    const path = join(paths.cases, names.find((name) => caseFileId(name) === id) ?? id);
+    const record = await cases.read(id);
+    if (record?.header.status !== 'confirmed') {
+      skipped.push({ path, why: CHANGED });
+      continue;
+    }
+    const { header, body } = record;
+    documents.push({
+      source: 'case',
+      path,
+      title: `${id} ${header.title}`,
+      body: header.areas.length === 0 ? body : `${body}\nAreas: ${header.areas.join(', ')}\n`,
+      outside: QUOTED_LINE.test(body) || header.tasks.some((task) => imported.has(task)),
+      at: header.at,
+      size: (await files.size(path)) ?? 0,
+      changedAt: (await files.modifiedAt(path)) ?? 0,
+      record: { id, kind: header.kind, model: header.context.model, supersedes: header.supersedes },
+    });
+  }
+  return { source: 'case', read: headers.length + unreadable.length, documents, skipped };
+}
+
+/** The memory files each AI CLI keeps for the project; one that keeps none teamrig can read adds nothing. */
+async function readMemory({ files, hosts, userHome, project }: SourceDeps): Promise<SourceRead> {
+  const folders = new Map(hosts.map((host) => [host.memoryFolder(userHome, project), host.memoryIndex(userHome, project)]));
+  const found: NamedFile[] = [];
+  for (const [folder, index] of folders) {
+    if (folder !== undefined) {
+      found.push(...(await memoryFilePaths(files, folder, index)).map(({ name, path }) => ({ name: name.replace(/\.md$/, ''), path })));
+    }
+  }
+  return readNamed(files, 'memory', found, (path) => [{ path, why: CHANGED }]);
+}
+
+/** The skills of the team's folder and of the project's folder of each AI CLI; a folder without a skill file is none. */
+async function readSkills({ files, hosts, paths, project }: SourceDeps): Promise<SourceRead> {
+  const folders = new Set([undefined, ...hosts].flatMap((host) => skillFolders(host, paths.skills, project)));
+  const found: NamedFile[] = [];
+  for (const folder of folders) {
+    const dir = new SkillDir(files, folder);
+    found.push(...(await files.list(folder)).filter((name) => SKILL_NAME.test(name)).map((name) => ({ name, path: dir.pathOf(name) })));
+  }
+  return readNamed(files, 'skill', found, () => []);
+}
+
+interface NamedFile {
+  readonly name: string;
+  readonly path: string;
+}
+
+/**
+ * Each file as a document. One that cannot be read is skipped with why, so it never stops a build; `missing` says what
+ * a file that is not there leaves: a skip, or nothing at all, and then it is not counted as read either.
+ */
+async function readNamed(files: Files, source: RecallSourceName, named: readonly NamedFile[], missing: (path: string) => readonly SkippedDocument[]): Promise<SourceRead> {
+  const documents: RecallDocument[] = [];
+  const skipped: SkippedDocument[] = [];
+  for (const { name, path } of named) {
+    try {
+      const text = await files.read(path);
+      if (text === undefined) {
+        skipped.push(...missing(path));
+        continue;
+      }
+      const about = descriptionOf(splitFrontmatter(text).front);
+      const changedAt = (await files.modifiedAt(path)) ?? 0;
+      const size = (await files.size(path)) ?? 0;
+      documents.push({ source, path, title: about === null ? name : `${name}: ${about}`, body: text, outside: QUOTED_LINE.test(text), at: changedAt, size, changedAt });
+    } catch (error) {
+      skipped.push({ path, why: `it could not be read (${errorCode(error) ?? errorMessage(error)})` });
+    }
+  }
+  return { source, read: documents.length + skipped.length, documents, skipped };
+}
+
+/** The tasks a session wrote something on: its note, its evidence and a bug's review, never its title or description. */
+function readTasks(tasks: readonly Task[]): SourceRead {
+  const documents = tasks.flatMap((task): RecallDocument[] => {
+    const body = [task.note, task.evidence, ...REVIEW_ORDER.map((part) => task.review[part])]
+      .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
+      .join('\n');
+    if (body === '') {
+      return [];
+    }
+    const updatedAt = Date.parse(task.updatedAt);
+    // One event with a time that does not read must not keep the whole index from being built.
+    const changedAt = Number.isFinite(updatedAt) ? updatedAt : 0;
+    const outside = isImportSource(task.source) || QUOTED_LINE.test(body);
+    return [{ source: 'task', path: task.id, title: '', body, outside, at: changedAt, size: Buffer.byteLength(body, 'utf8'), changedAt }];
+  });
+  return { source: 'task', read: documents.length, documents, skipped: [] };
+}
