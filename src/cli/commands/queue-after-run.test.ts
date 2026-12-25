@@ -71,4 +71,27 @@ describe('afterRunRefusal (T7656)', () => {
     await files.write(runEndPathOf(DIR, RUN), JSON.stringify({ v: 2, id: RUN, session: 'alpha', last: 'FAILED exit 3', endedAt: '2030-01-08T10:00:00.000Z', quiet: true }));
     assert.deepEqual(await afterRunRefusal(files, DIR, RUN), { reason: `${RUN} ended FAILED exit 3`, unwoken: true });
   });
+
+  it('reads from the record a dead run left whether it was quiet, also when a sweep takes that record meanwhile', async () => {
+    const loud = { v: RUN_RECORD_FORMAT, command: 'queue', id: RUN, team: 'app', session: 'alpha', what: 'build', log: join(DIR, `${RUN}.log`), pid: 5150, startedAt: '2030-01-08T10:00:00.000Z' };
+    const quiet = JSON.stringify({ ...loud, v: 4, quiet: true });
+    const record = runRecordPathOf(DIR, RUN);
+    const reason = `${RUN} ended with no end recorded`;
+    assert.deepEqual(await afterRunRefusal(new MemoryFiles({ [record]: JSON.stringify(loud) }), DIR, RUN), { reason, unwoken: false });
+    assert.deepEqual(await afterRunRefusal(new MemoryFiles({ [record]: quiet }), DIR, RUN), { reason, unwoken: true });
+    const files = new MemoryFiles({ [record]: quiet });
+    let reads = 0;
+    const swept = {
+      read: async (path: string): Promise<string | undefined> => {
+        const text = await files.read(path);
+        reads += 1;
+        if (reads === 1) {
+          await files.write(runEndPathOf(DIR, RUN), JSON.stringify({ v: 2, id: RUN, session: 'alpha', last: 'DIED with no end of its own', endedAt: '2030-01-08T10:00:00.000Z', quiet: true }));
+          await files.remove(record);
+        }
+        return text;
+      },
+    };
+    assert.equal((await afterRunRefusal(swept, DIR, RUN))?.unwoken, true, 'a sweep between its two reads');
+  });
 });
