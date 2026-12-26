@@ -121,6 +121,11 @@ describe('lineReads: each run', () => {
     }
   });
 
+  it('takes a run the time limit cut as no answer, whatever its exit code', async () => {
+    const git = fakeGit((words) => (words === 'one' ? { ...exited(0, 'half'), cut: true } : cloneWith('')(words)));
+    assert.deepEqual(await git.reads.git(DIR, ['one']), NO_ANSWER);
+  });
+
   it("asks nothing in a folder off this host's drives", async () => {
     const git = fakeGit(cloneWith(''), { platform: 'win32' });
     assert.deepEqual(await git.reads.git('//server/share/app', ['one']), NO_ANSWER);

@@ -115,8 +115,8 @@ export function lineReads({ env, deadline, platform = process.platform, runnerOf
       return NO_ANSWER;
     }
     try {
-      const { end, stdout } = await runnerOf(left)({ program: 'git', args: [...GIT_HARDENING_ARGS, ...args], cwd: dir, env: runEnv, ...(input === undefined ? {} : { input }) });
-      return end.kind === 'exited' && unansweredOf({ status: end.code, signal: null }) === undefined ? { status: end.code, stdout } : NO_ANSWER;
+      const { end, stdout, cut } = await runnerOf(left)({ program: 'git', args: [...GIT_HARDENING_ARGS, ...args], cwd: dir, env: runEnv, ...(input === undefined ? {} : { input }) });
+      return cut === undefined && end.kind === 'exited' && unansweredOf({ status: end.code, signal: null }) === undefined ? { status: end.code, stdout } : NO_ANSWER;
     } catch {
       return NO_ANSWER;
     }
