@@ -365,14 +365,87 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     }
   });
 
+  it('reads the options that change the branch among other letters and shortened, as git takes them', async () => {
+    const last = async (line: string): Promise<string | undefined> => (await destinations(line)).at(-1)?.places.map(show).join();
+    for (const command of [
+      ...['git push -fu fork x', 'git push -uf fork x', 'git push --set-up fork x', 'git push --set-upstream fork x'],
+      ...['git branch -fm new', 'git branch -qM new', 'git branch -ufork/x', 'git branch --mov new', 'git branch --unset', 'git branch --set-upstream-t=fork/x', 'git branch --set-upstream-to fork/x'],
+      ...['git pull --set-up fork x', 'git fetch --set-upstream fork x'],
+      ...['gh pr merge 7 --delete-branch', 'gh pr merge -d', 'gh pr merge 7 -sd', 'gh pr merge -ds 7', 'gh pr merge --delete-branch=true'],
+    ]) {
+      assert.equal(await last(`${command}; git push`), '? an earlier command on the line may change the branch, which picks the remote', command);
+      assert.equal(await last(`${command}; git push origin`), 'acme/web', command);
+    }
+    for (const command of [
+      ...['git push -f fork x', 'git push -ou fork x', 'git push -fou fork x', 'git push --signed fork x', 'git branch --merged', 'git branch -vv', 'git fetch -u', 'git fetch -u fork x'],
+      ...['gh pr merge 7 --squash', 'gh pr merge 7 -s', 'gh pr merge 7 -tdone', 'gh pr merge 7 -sbdone', 'gh pr merge --delete-branch=false', 'gh pr merge -sd=false', 'gh pr view -d'],
+    ]) {
+      assert.equal(await last(`${command}; git push`), 'acme/web', command);
+    }
+  });
+
+  it('counts all the line does for a push in a loop, a function or a trap handler, and only what comes before any other', async () => {
+    const first = async (line: string): Promise<string | undefined> => (await destinations(line))[0]?.places.map(show).join();
+    const change = 'git remote set-url origin x';
+    for (const line of [
+      `for b in a b; do git push origin $b; ${change}; done`,
+      `while git push origin a; do ${change}; done`,
+      `until git push origin a; do ${change}; done`,
+      `select b in a b; do git push origin a; ${change}; done`,
+      `for b in a b; do for c in a b; do git push origin a; done; ${change}; done`,
+      `f() { git push origin a; }; ${change}; f`,
+      `function f { git push origin a; }; ${change}; f`,
+      `trap 'git push origin a' EXIT; ${change}`,
+      `bash -c 'while :; do git push origin a; ${change}; done'`,
+      `f() { ${change}; }; f; git push origin a`,
+      `f() { ${change}; }; git push origin a; f`,
+      `trap '${change}' DEBUG; git push origin a`,
+    ]) {
+      assert.equal(await first(line), MAY_MOVE, line);
+    }
+    for (const line of [
+      `git push origin a; f() { ${change}; }; f`,
+      `git push origin a; trap '${change}' DEBUG; :`,
+      `git push origin a; for b in a b; do ${change}; done`,
+      `for b in a b; do :; done; git push origin a; ${change}`,
+      'for b in a b; do git push origin $b; done',
+    ]) {
+      assert.equal(await first(line), 'acme/web', line);
+    }
+    const [push] = await destinations('for b in a b; do git push origin $b; git commit -m x; done');
+    assert.equal(push?.textUnread, true, 'its text too');
+  });
+
   it('marks the text of a push after a program that makes commits, not its place', async () => {
     const read = async (line: string): Promise<unknown> => (await destinations(line)).map(({ places, textUnread }) => [places.map(show).join(), textUnread]);
-    for (const command of ['npm version patch', 'npm --prefix sub version patch', 'gh pr checkout 7', 'gh -R acme/web pr checkout 7', 'npx standard-version', 'cargo release']) {
+    for (const command of ['npm version patch', 'npm --prefix sub version patch', 'gh pr checkout 7', 'gh -R acme/web pr checkout 7', 'gh pr merge 7 -sd', 'npx standard-version', 'cargo release']) {
       assert.deepEqual(await read(`${command} && git push origin`), [['acme/web', true]], command);
       assert.deepEqual(await read(`git push origin && ${command}`), [['acme/web', false]], command);
     }
-    for (const command of ['npm view web version', 'npm test', 'gh pr view 7', 'git commit -m x']) {
+    for (const command of ['npm view web version', 'npm test', 'gh pr view 7', 'gh pr merge 7 -s']) {
       assert.deepEqual(await read(`${command} && git push origin`), [['acme/web', false]], command);
+    }
+  });
+
+  it('marks the text of a push after a git command that may make an object or move a ref, not after one that reads', async () => {
+    const marked = async (command: string): Promise<boolean[]> => {
+      const found = [...(await destinations(`${command}; git push origin x`)), ...(await destinations(`git push origin x; ${command}`))];
+      assert.deepEqual(new Set(found.flatMap(({ places }) => places.map(show))), new Set(['acme/web']), command);
+      return found.map(({ textUnread }) => textUnread);
+    };
+    const moving = [
+      ...['commit -m x', 'merge x', 'rebase x', 'am x', 'cherry-pick x', 'revert x', 'reset --soft x', 'tag v1', 'tag -a v1 -m list', 'branch x', 'branch -D x', 'branch -rd x', 'branch -v x'],
+      ...['checkout x', 'switch x', 'pull', 'fetch', 'update-ref x y', 'notes add -m x', 'stash', 'stash pop', 'subtree split -P x', 'filter-branch', 'replace x y', 'branch "$X"', 'branch -l $X', '-C /w/app commit -m x'],
+    ];
+    const reading = [
+      ...['status', 'add .', 'log', 'diff', 'rev-parse HEAD', 'branch', 'branch -vv', 'branch --show-current', 'branch -a --sort=x', 'branch --list x', 'branch --merged main'],
+      ...['tag', 'tag -l "v*"', 'tag -n3', 'tag --points-at HEAD', 'stash list', 'notes', 'notes show x'],
+    ];
+    for (const words of moving) {
+      assert.deepEqual(await marked(`git ${words}`), [true, false], words);
+    }
+    for (const words of reading) {
+      assert.deepEqual(await marked(`git ${words}`), [false, false], words);
     }
   });
 });
