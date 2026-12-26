@@ -3,7 +3,7 @@ import { GIT_PLACING_VARIABLES, placementInDoubt, type PlacingRule } from '../ho
 import { runsCutBefore, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { subcommandOf } from '../package-guard/runners.ts';
 import { GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
-import { pushRemoteOf } from '../push-guard/mirror-remote.ts';
+import { gitBoolean, pushRemoteOf } from '../push-guard/mirror-remote.ts';
 import type { PushCommand, RepoState } from '../push-guard/push.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { onlyShowsConfig } from './config-reads.ts';
@@ -61,6 +61,7 @@ export interface PushReads {
 
 const LOCAL: PushPlace = { kind: 'local' };
 const unplaced = (why: string): PushPlace => ({ kind: 'unplaced', why });
+const SUBMODULES = unplaced('the push also sends submodules, each to a remote of its own');
 
 /** True when every place is a folder on this host or a repository `isPrivate` knows as private: one other makes the push public. */
 export function staysPrivate(places: readonly PushPlace[], isPrivate: (repo: string) => boolean): boolean {
@@ -146,7 +147,15 @@ export async function pushDestination(push: PushCommand, before: BeforePush, rea
   const places = await placesOf(push, before, reads);
   const { recurseSubmodules } = push.sends;
   const alone = recurseSubmodules === undefined || (!recurseSubmodules.dynamic && ['no', 'check'].includes(recurseSubmodules.text));
-  return { places: alone ? places : [...places, unplaced('the push also sends submodules, each to a remote of its own')], textUnread: before.commits };
+  return { places: alone ? places : [...places, SUBMODULES], textUnread: before.commits };
+}
+
+/**
+ * True when a value of `push.recurseSubmodules` or `submodule.recurse` may have submodules sent; undefined is a key that
+ * stands with no `=`, which is true to git. An empty value is false to it.
+ */
+export function sendsSubmodules(value: string | undefined): boolean {
+  return value !== 'check' && value !== '' && (value === undefined || gitBoolean(value) !== false);
 }
 
 async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads): Promise<readonly PushPlace[]> {
@@ -166,7 +175,17 @@ async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads)
   if (remote.kind === 'unplaced') {
     return [remote];
   }
-  return isAddress(remote.name) ? [await typedPlace(remote.name, push.dir, push.rewrites, reads)] : namedPlaces(remote.name, push.dir, reads);
+  const [config, address] = await Promise.all([
+    reads.git(push.dir, ['config', '-z', '--get-regexp', PLACE_KEYS]),
+    isAddress(remote.name) ? undefined : reads.git(push.dir, ['remote', 'get-url', '--push', '--all', '--end-of-options', remote.name]),
+  ]);
+  // git exits 1 when no key matches.
+  const entries = config.status === 0 || config.status === 1 ? entriesOf(config.stdout) : undefined;
+  const places = address === undefined ? [typedPlace(remote.name, push.rewrites, entries, reads)] : namedPlaces(remote.name, address, entries, reads);
+  // The last of both keys wins. The commands that apply no address rules (send-pack, http-push) read neither key.
+  const recurse = entries?.findLast(({ key }) => key === 'push.recursesubmodules' || key === 'submodule.recurse');
+  const more = push.rewrites && push.sends.recurseSubmodules === undefined && recurse !== undefined && sendsSubmodules(recurse.value);
+  return more ? [...places, SUBMODULES] : places;
 }
 
 /** The remote a push goes to, a name or an address: the line's, else its `--repo` value, else the one git picks for the branch. */
@@ -190,31 +209,57 @@ function remoteOf(push: PushCommand, dir: string, before: BeforePush, repo: Push
 /** True for an address or a path rather than a remote's name: git takes `.` and any word with a separator so. */
 const isAddress = (word: string): boolean => /[/\\:]/.test(word) || word === '.' || word === '..';
 
-/** The places a named remote's push addresses name, as git resolves them, address rewrites included. */
-async function namedPlaces(name: string, dir: string, reads: PushReads): Promise<readonly PushPlace[]> {
-  const { status, stdout } = await reads.git(dir, ['remote', 'get-url', '--push', '--all', '--end-of-options', name]);
-  const urls = stdout.replace(/\r?\n$/, '').split(/\r?\n/);
-  return status === 0 ? urls.map((url) => placeOf(url, reads)) : [unplaced('git could not tell the address of the remote')];
+/**
+ * What the config says of where a push goes, in one read: the rewrites of push addresses (`url.<base>.insteadOf`), the
+ * names of the remotes, with an address or a program of their own (`remote.<name>.vcs`), and whether submodules go too.
+ */
+const PLACE_KEYS = String.raw`^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl|vcs)|push\.recursesubmodules|submodule\.recurse)$`;
+
+/** One key of the config with its value, undefined for a key that stands with no `=`. */
+interface ConfigEntry {
+  readonly key: string;
+  readonly value: string | undefined;
 }
 
-/** The rewrites of push addresses, and the names of the remotes, in one read: `url.<base>.insteadOf` and `remote.<name>.url`. */
-const ADDRESS_KEYS = String.raw`^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl))$`;
+function entriesOf(stdout: string): readonly ConfigEntry[] {
+  const texts = stdout.split('\0').filter((text) => text !== '');
+  return texts.map((text) => {
+    const end = text.indexOf('\n');
+    return end === -1 ? { key: text, value: undefined } : { key: text.slice(0, end), value: text.slice(end + 1) };
+  });
+}
+
+/** The places a named remote's push addresses name, as git resolves them, address rewrites included; `entries` is undefined when git could not read its config. */
+function namedPlaces(name: string, { status, stdout }: GitAnswer, entries: readonly ConfigEntry[] | undefined, reads: PushReads): readonly PushPlace[] {
+  if (status !== 0) {
+    return [unplaced('git could not tell the address of the remote')];
+  }
+  if (entries === undefined) {
+    return [unplaced('git could not tell whether the remote names a program of its own')];
+  }
+  if (entries.some(({ key }) => key === `remote.${name}.vcs`)) {
+    return [unplaced('a program of its own does the push to the remote')];
+  }
+  const urls = stdout.replace(/\r?\n$/, '').split(/\r?\n/);
+  return urls.map((url) => placeOf(url, reads));
+}
 
 /** Each `<base>` a config rewrites addresses to, with the prefixes it replaces, in the order git reads them. */
 type Rewrites = Map<string, readonly string[]>;
 
-/** The place an address typed on the line names once git has rewritten it; git is asked only for its rules. */
-async function typedPlace(address: string, dir: string, rewrites: boolean, reads: PushReads): Promise<PushPlace> {
-  const { status, stdout } = await reads.git(dir, ['config', '-z', '--get-regexp', ADDRESS_KEYS]);
-  // git exits 1 when no key matches.
-  if (status !== 0 && status !== 1) {
+/** The place an address typed on the line names once git has rewritten it; `entries` is undefined when git could not read its config. */
+function typedPlace(address: string, rewrites: boolean, entries: readonly ConfigEntry[] | undefined, reads: PushReads): PushPlace {
+  if (entries === undefined) {
     return unplaced('git could not tell whether its config rewrites the address');
   }
   const insteadOf: Rewrites = new Map();
   const pushInsteadOf: Rewrites = new Map();
-  for (const entry of stdout.split('\0').filter((text) => text !== '')) {
-    const [, section, middle, field, value] = /^(url|remote)\.([^\n]*)\.([a-z]+)\n([^]*)$/.exec(entry) ?? [];
-    if (middle === undefined || value === undefined) {
+  for (const { key, value } of entries) {
+    const [, section, middle, field] = /^(url|remote)\.(.*)\.([a-z]+)$/.exec(key) ?? [];
+    if (middle === undefined) {
+      continue;
+    }
+    if (value === undefined) {
       return unplaced('the git config holds an address rule with no value');
     }
     if (section === 'remote') {
