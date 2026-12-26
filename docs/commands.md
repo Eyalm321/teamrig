@@ -694,7 +694,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--review <YYYY-MM-DD>] [--approved-by "<who>"] [--burst] [--yes]
   hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
-      or hires a retired one back, within hiring.policy, on the lead's model and effort unless given;
+      or hires a retired one back, within hiring.policy, on the team's default model and effort
+      (open.model, open.effort), else the lead's, unless given;
       without --yes it shows the hire and writes nothing; under hiring.policy owner once an owner key is
       enrolled, --yes runs only in the owner's own terminal, the owner's key signing the hire;
       --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
