@@ -39,6 +39,8 @@ interface Surroundings {
   readonly captured: boolean;
   /** True when `sudo`, `doas`, `su` or `runuser` starts it, so it runs with another user's home and settings. */
   readonly otherUser: boolean;
+  /** True when a launcher may run it more than once (`xargs`, `entr`, `find -exec`), or return before it ends (`setsid`, cmd's `start`). */
+  readonly loose?: boolean;
 }
 
 /** A program the command line starts, after every wrapper (`env`, `sudo`, `command`, ...) is read. */
@@ -129,6 +131,10 @@ interface WrapperSpec {
   readonly stdinArgs?: boolean;
   /** True when a `-NUM` word is an option, such as nice's `-5`. */
   readonly numericOption?: boolean;
+  /** True when it may run the program more than once, or return before it ends; see {@link Surroundings.loose}. */
+  readonly loose?: boolean;
+  /** Options with which alone it does, such as `sudo -b`. */
+  readonly loosens?: readonly string[];
 }
 
 /** PowerShell: an assignment target in the env drive, `$env:NAME` or `${env:NAME}`, naming the variable. */
@@ -141,7 +147,7 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
   ['jobs', { runs: ['-x'] }],
   ['exec', { valued: ['-a'] }],
   ['nohup', {}],
-  ['setsid', {}],
+  ['setsid', { loose: true }],
   ['busybox', {}],
   ['unbuffer', {}],
   ['chronic', {}],
@@ -168,6 +174,7 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
       valued: ['-u', '-g', '-h', '-p', '-C', '-r', '-t', '-U', '-T', '--user', '--group', '--host', '--prompt', '--close-from', '--role', '--type', '--other-user', '--command-timeout'],
       chdir: ['-D', '--chdir'],
       inspect: ['-l', '--list', '-e', '--edit', '-V', '--version', '-K', '--remove-timestamp', '-v', '--validate', '--help'],
+      loosens: ['-b', '--background'],
       assignments: true,
     },
   ],
@@ -180,6 +187,7 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
       valued: ['-a', '-E', '-I', '-L', '-n', '-P', '-s', '-d', '--arg-file', '--max-lines', '--max-args', '--max-procs', '--max-chars', '--delimiter', '--process-slot-var'],
       replace: ['-I', '-i', '--replace'],
       stdinArgs: true,
+      loose: true,
     },
   ],
   ['wsl', { valued: ['-d', '--distribution', '-u', '--user', '--shell-type', '--distribution-id'], chdir: ['--cd'] }],
@@ -190,7 +198,7 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
   ['chroot', { leading: 1 }],
   ['unshare', { chdir: ['-w', '--wd'] }],
   ['setpriv', {}],
-  ['systemd-run', { chdir: ['--working-directory'], sameDir: ['--same-dir', '-d'] }],
+  ['systemd-run', { chdir: ['--working-directory'], sameDir: ['--same-dir', '-d'], loose: true }],
   ['runuser', {}],
   ['flock', { leading: 1 }],
   ['strace', {}],
@@ -425,6 +433,8 @@ class LaunchReader {
   private captured = false;
   /** True once a program that changes the user is read. */
   private otherUser = false;
+  /** True once a launcher is read that may run its program more than once, or return before it ends. */
+  private loose = false;
 
   constructor(dialect: ShellDialect, stdin: ShellWord | undefined) {
     this.dialect = dialect;
@@ -471,6 +481,7 @@ class LaunchReader {
       const started = processStartWords(words);
       if (started !== undefined) {
         this.called = true;
+        this.loose = true;
         return started.length === 0 ? NOTHING : { kind: 'next', words: started };
       }
     }
@@ -572,7 +583,7 @@ class LaunchReader {
     if (name === 'teamrig') {
       return this.teamrig(args, head);
     }
-    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
+    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
   }
 
   /**
@@ -675,6 +686,7 @@ class LaunchReader {
     if (command === undefined) {
       return NOTHING;
     }
+    this.loose = true;
     return shell ? this.script(command, 'bash', false, [command]) : { kind: 'next', words: args.slice(index) };
   }
 
@@ -695,13 +707,14 @@ class LaunchReader {
     if (FIND_EXEC_IN_DIR.has(args[start]?.text ?? '')) {
       this.chdirs.push(UNKNOWN_DIR);
     }
+    this.loose = true;
     const rest = args.slice(start + 1);
     const end = rest.findIndex((arg) => arg.text === ';' || arg.text === '+');
     return { kind: 'next', words: end === -1 ? rest : rest.slice(0, end) };
   }
 
   private script(script: ShellWord, dialect: ShellDialect, sameShell: boolean, from: readonly ShellWord[]): ScriptLaunch {
-    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
+    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
   }
 
   private file(file: ShellWord, dialect: ShellDialect, command: readonly ShellWord[]): FileLaunch {
@@ -723,6 +736,7 @@ class LaunchReader {
    */
   private wrapper(name: string, spec: WrapperSpec, args: readonly ShellWord[]): Step {
     this.stdinArgs ||= spec.stdinArgs === true;
+    this.loose ||= spec.loose === true;
     const table: OptionTable | undefined = this.dialect === 'bash' ? OPTION_TABLES.get(name) : undefined;
     const unknown: Step = { kind: 'opaque', reason: `${name} gets an option the guard does not know, so the program it runs is unclear`, gated: true };
     const has = (list: readonly string[] | undefined, option: string): boolean => list?.includes(option) === true;
@@ -760,6 +774,7 @@ class LaunchReader {
           argument = found.argument;
         }
         running ||= has(spec.runs, option);
+        this.loose ||= has(spec.loosens, option);
         if (equals !== -1 && argument !== 'none') {
           value = { text: text.slice(equals + 1), dynamic: word.dynamic };
         } else if (argument === 'required') {
@@ -773,6 +788,7 @@ class LaunchReader {
           }
           this.emptied ||= has(spec.emptyEnv, short);
           running ||= has(spec.runs, short);
+          this.loose ||= has(spec.loosens, short);
           ownDir &&= !has(spec.sameDir, short);
           const argument = table === undefined ? (takesValue(short) ? 'required' : 'none') : shortArgument(table, text.charAt(at));
           if (argument === undefined) {
@@ -937,9 +953,11 @@ class LaunchReader {
     let program: ShellWord | undefined;
     const programArgs: ShellWord[] = [];
     let listing = false;
+    let waits = false;
     for (let index = 0; index < args.length; index += 1) {
       const word = args[index] ?? staticWord('');
       const parameter = word.dynamic ? undefined : startProcessParameter(word.text);
+      waits ||= parameter === 'wait';
       if (parameter === undefined) {
         if (!listing && program === undefined) {
           program = word;
@@ -963,6 +981,7 @@ class LaunchReader {
       return NOTHING;
     }
     this.called = true;
+    this.loose ||= !waits;
     // The program splits this text itself, on a space or a tab: a wider split could fake a word such as `--verify`.
     const split = programArgs.flatMap((arg) => (arg.dynamic ? [arg] : arg.text.split(/[ \t]+/).filter((part) => part !== '').map(staticWord)));
     return { kind: 'next', words: [program, ...split] };
@@ -972,9 +991,11 @@ class LaunchReader {
   private cmdStart(args: readonly ShellWord[]): Step {
     let index = 0;
     let titled = false;
+    let waits = false;
     for (; index < args.length; index += 1) {
       const word = args[index] ?? staticWord('');
       const lower = word.text.toLowerCase();
+      waits ||= lower === '/wait';
       if (lower === '/d') {
         const value = args[(index += 1)];
         if (value !== undefined) {
@@ -992,6 +1013,7 @@ class LaunchReader {
       }
     }
     this.called = true;
+    this.loose ||= !waits;
     return { kind: 'next', words: args.slice(index) };
   }
 
@@ -1015,7 +1037,7 @@ class LaunchReader {
       return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
     }
     if (!wraps) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
     }
     const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
     if (shell === undefined) {
@@ -1034,7 +1056,7 @@ class LaunchReader {
       }
     }
     if (end === -1) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
     }
     const words = args.slice(end + 1);
     const [only] = words;
@@ -1047,6 +1069,7 @@ class LaunchReader {
     if (TEAMRIG_RUNNERS.has(subcommand.text)) {
       this.runner = true;
       this.runnerArgs = args.slice(0, end);
+      this.loose ||= this.runnerArgs.some((arg) => arg.text === '--detach');
     }
     if (words.length === 1) {
       return this.script(only, shell, false, [only]);
