@@ -1,7 +1,7 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { TempRepo } from '../../tools/lib/temp-repo.ts';
+import { AUTHOR, TempRepo } from '../../tools/lib/temp-repo.ts';
 import { findGitInvocations, type ConfigValue } from '../push-guard/invocations.ts';
 import { parsePush, type PushCommand } from '../push-guard/push.ts';
 import { beforePushes, pushDestination, staysPrivate, type GitAnswer, type PushDestination, type PushPlace, type PushReads } from './push-destination.ts';
@@ -84,13 +84,17 @@ async function placed(line: string, reads?: PushReads, cwd?: string): Promise<st
   return only.places.map(show);
 }
 
+const SUBMODULES = '? the push also sends submodules, each to a remote of its own';
+/** The one read of the config a push needs. */
+const PLACE_QUERY = String.raw`config -z --get-regexp ^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl|vcs)|push\.recursesubmodules|submodule\.recurse)$`;
+
 /** The place an address gives as a remote's, checked to be the same when the line types it. */
 async function placeOfAddress(address: string, platform: typeof process.platform = 'linux'): Promise<string> {
   const cwd = platform === 'win32' ? 'C:/w/app' : CWD;
   const [named] = await placed('git push origin feature', fake({ origin: `${address}\n` }, '', { platform }).reads, cwd);
   const typed = fake({}, '', { platform });
   assert.deepEqual(await placed(`git push '${address}' feature`, typed.reads, cwd), [named], address);
-  assert.deepEqual(typed.asked, [String.raw`config -z --get-regexp ^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl))$`], `git is asked for its rules only: ${address}`);
+  assert.deepEqual(typed.asked, [PLACE_QUERY], `git is asked for its rules only: ${address}`);
   return named ?? '';
 }
 
@@ -257,9 +261,28 @@ describe('pushDestination: which remote the push names', () => {
   });
 
   it('adds an unplaced one when the push sends submodules too', async () => {
-    assert.deepEqual(await placed('git push --recurse-submodules=on-demand origin'), ['acme/web', '? the push also sends submodules, each to a remote of its own']);
+    assert.deepEqual(await placed('git push --recurse-submodules=on-demand origin'), ['acme/web', SUBMODULES]);
     assert.deepEqual(await placed('git push --recurse-submodules=check origin'), ['acme/web']);
     assert.deepEqual(await placed('git push --no-recurse-submodules origin'), ['acme/web']);
+  });
+
+  it('adds it for the config too when the line has no such option, for a push command that reads the config', async () => {
+    const { reads } = fake(undefined, 'submodule.recurse\ntrue\0');
+    for (const line of ['git push origin', `git push ${REMOTE}`, 'git subtree push -P lib origin main']) {
+      assert.deepEqual(await placed(line, reads), ['acme/web', SUBMODULES], line);
+    }
+    for (const line of ['git push --no-recurse-submodules origin', 'git push --recurse-submodules=check origin', `git send-pack ${REMOTE} main`, `git http-push ${REMOTE} main`]) {
+      assert.deepEqual(await placed(line, reads), ['acme/web'], line);
+    }
+    assert.deepEqual(await placed('git push --recurse-submodules=on-demand origin', reads), ['acme/web', SUBMODULES], 'once');
+  });
+
+  it('leaves the push unplaced when git cannot read the config, and asks for it once', async () => {
+    const { reads, asked } = fake();
+    assert.deepEqual(await placed('git push origin', reads), ['acme/web']);
+    assert.deepEqual(asked, [PLACE_QUERY, 'remote get-url --push --all --end-of-options origin']);
+    const git: PushReads['git'] = (dir, args) => (args[0] === 'config' ? { status: 128, stdout: SECRET } : reads.git(dir, args));
+    assert.deepEqual(await placed('git push origin', { ...reads, git }), ['? git could not tell whether the remote names a program of its own']);
   });
 
   it('asks git nothing in a folder it cannot name or off this host', async () => {
@@ -403,6 +426,61 @@ describe('pushDestination with git itself', () => {
     assert.deepEqual(await placed('git push shared', reads, repo.dir), ['? git could not tell the address of the remote']);
     repo.git('config', 'remote.team/web.url', REMOTE);
     assert.deepEqual(await placed('git push team/web', reads, repo.dir), ['? a remote of the repository has the address as its name']);
+  });
+
+  it('leaves a push unplaced when the config names a program that does the push to the remote', async () => {
+    repo.git('remote', 'add', 'odd', REMOTE);
+    assert.deepEqual(await placed('git push odd', reads, repo.dir), ['acme/web']);
+    repo.git('config', 'remote.odd.vcs', SECRET);
+    assert.deepEqual(await placed('git push odd', reads, repo.dir), ['? a program of its own does the push to the remote']);
+    repo.git('config', 'remote.odd/web.vcs', SECRET);
+    assert.deepEqual(await placed('git push odd/web', reads, repo.dir), ['? a remote of the repository has the address as its name']);
+    assert.deepEqual(await placed(`git push ${REMOTE}`, reads, repo.dir), ['acme/web'], 'the program of another remote');
+  });
+
+  it('adds the submodules when the config has git send them, as git itself reads both keys', async () => {
+    const outer = new TempRepo('push-submodules').init();
+    try {
+      // git looks for changed submodules only in a commit that has a parent.
+      outer.git('commit', '-q', '--allow-empty', '-m', 'root');
+      outer.git('init', '-q', 'sub');
+      outer.git('-C', 'sub', 'config', 'user.name', AUTHOR.name);
+      outer.git('-C', 'sub', 'config', 'user.email', AUTHOR.email);
+      outer.git('-C', 'sub', 'commit', '-q', '--allow-empty', '-m', 'one');
+      outer.git('-C', 'sub', 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+      outer.git('-C', 'sub', 'commit', '-q', '--allow-empty', '-m', 'two');
+      outer.git('add', 'sub');
+      outer.git('commit', '-q', '-m', 'one');
+      outer.git('init', '-q', '--bare', '../outside/web.git');
+      const cases: readonly (readonly [sends: 'sends' | 'keeps' | 'stops', ...settings: string[]])[] = [
+        ['keeps'],
+        ['sends', 'push.recurseSubmodules=on-demand'],
+        ['sends', 'push.recurseSubmodules=only'],
+        ['keeps', 'push.recurseSubmodules=no'],
+        ['keeps', 'push.recurseSubmodules=false'],
+        ['keeps', 'push.recurseSubmodules=off'],
+        ['keeps', 'push.recurseSubmodules='],
+        ['keeps', 'push.recurseSubmodules=check'],
+        ['stops', 'push.recurseSubmodules=true'],
+        ['stops', 'push.recurseSubmodules'],
+        ['sends', 'submodule.recurse=true'],
+        ['sends', 'submodule.recurse'],
+        ['keeps', 'submodule.recurse=off'],
+        ['keeps', 'submodule.recurse=true', 'push.recurseSubmodules=no'],
+        ['sends', 'push.recurseSubmodules=no', 'submodule.recurse=true'],
+      ];
+      for (const [sends, ...settings] of cases) {
+        const set = settings.flatMap((setting) => ['-c', setting]);
+        const run = spawnSync('git', [...set, 'push', '--dry-run', '../outside/web.git', 'HEAD:refs/heads/main'], { cwd: outer.dir, env: { ...outer.env, LC_ALL: 'C' }, encoding: 'utf8' });
+        const did = run.stderr.includes("Pushing submodule 'sub'") ? 'sends' : run.stderr.includes('bad push.recursesubmodules argument') ? 'stops' : 'keeps';
+        assert.equal(did, sends, `git with ${settings.join(' ')}: ${run.stderr}`);
+        const git: PushReads['git'] = (dir, args) => answer(dir, [...set, ...args]);
+        const expected = sends === 'keeps' ? ['local'] : ['local', SUBMODULES];
+        assert.deepEqual(await placed('git push ../outside/web.git HEAD:refs/heads/main', { ...reads, git }, outer.dir), expected, settings.join(' '));
+      }
+    } finally {
+      outer.remove();
+    }
   });
 
   it('leaves a typed address unplaced when a rule of the config has no value', async () => {
