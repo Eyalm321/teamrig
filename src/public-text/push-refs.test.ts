@@ -14,7 +14,7 @@ async function refsOf(line: string, reads: PushReads, cwd: string): Promise<Push
   const context = { cwd, home: '/u', dialect: 'bash' } as const;
   const found = findGitInvocations(line, { ...context, git: { config: () => ({ kind: 'unset' }) } });
   const pushes = found.invocations.map(parsePush).filter((read): read is PushCommand => read !== undefined);
-  const [push, before] = [pushes.at(-1), beforePushes(line, context, pushes.length).at(-1)];
+  const [push, before] = [pushes.at(-1), beforePushes(line, context, pushes).at(-1)];
   assert.ok(push !== undefined && before !== undefined, `a push in: ${line}`);
   return pushRefs(push, before, reads);
 }
@@ -351,6 +351,12 @@ describe('pushRefs: what it cannot read, and what it asks', () => {
     }
     // A share is on no drive of a Windows host under the path rules of every host the spec runs on.
     assert.equal((await read('cd //server/share/app && git push origin main', { ...fake().reads, platform: 'win32' })).kind, 'unreadable');
+  });
+
+  it('reads no push after one into a folder, nor one that runs as another user', async () => {
+    for (const line of ['git push . main:release; git push origin main', 'sudo git push origin main']) {
+      assert.match(why(await read(line)), /^an earlier command or a setting on the line/, line);
+    }
   });
 
   it('reads the config and the refs in one call each', async () => {

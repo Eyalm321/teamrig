@@ -52,6 +52,8 @@ export interface ProgramRun {
   readonly substitution: Substitution | undefined;
   /** True when it may run later than it stands, after what the line holds behind it; see {@link lateCommands}. */
   readonly late: boolean;
+  /** True when `sudo`, `doas`, `su` or `runuser` starts it, at any depth. */
+  readonly otherUser: boolean;
 }
 
 /** Where a command's output goes when it pipes it on to the next command. */
@@ -151,6 +153,10 @@ export interface LineRuns {
   readonly files: ScriptFileRun[];
   /** The words of each command that moves the shell's folder or its folder stack (`cd`, `pushd`, `popd`, `Set-Location` and the rest), which start no program. */
   readonly moves: (readonly ShellWord[])[];
+  /** The text of each `eval` or `Invoke-Expression` that is only known when the line runs; the shell itself runs it. */
+  readonly unreadEvals: ShellWord[];
+  /** The redirections of each command that has no words, such as `> out.log` alone, which the shell itself opens. */
+  readonly loneRedirections: Redirection[];
 }
 
 /** A script file a shell the line starts runs. */
@@ -179,12 +185,14 @@ interface Scope {
   readonly packageRunner: ShellWord | undefined;
   /** See {@link ProgramRun.late}. */
   readonly late: boolean;
+  /** See {@link ProgramRun.otherUser}. */
+  readonly otherUser: boolean;
 }
 
 /** The outlet of the line's own commands: the screen. */
 const SCREEN: Outlet = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false };
+const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false, otherUser: false };
 
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -223,13 +231,13 @@ interface Walk extends LineRuns {
 }
 
 function noRuns(): LineRuns {
-  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], loneRedirections: [] };
 }
 
 /** Takes what `runs` holds, leaving it empty. */
 function takenRuns(runs: LineRuns): LineRuns {
-  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves } = runs;
-  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0) };
+  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves, unreadEvals, loneRedirections } = runs;
+  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0), unreadEvals: unreadEvals.splice(0), loneRedirections: loneRedirections.splice(0) };
   return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
 }
 
@@ -323,6 +331,9 @@ function visitCommand(
     runs.moves.push(command.words);
     return undefined;
   }
+  if (command.words.length === 0) {
+    runs.loneRedirections.push(...command.redirections);
+  }
   const launched = launch(command.words, dialect, inlet.text);
   if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
     runs.envEdits.push(launched.edits);
@@ -330,7 +341,16 @@ function visitCommand(
   if (launched.kind === 'script') {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    const started: Scope = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+    if (launched.sameShell && launched.script.dynamic && launched.late !== true) {
+      runs.unreadEvals.push(launched.script);
+    }
+    const started: Scope = {
+      ...scope,
+      runner: scope.runner || launched.runner,
+      runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
+      late: scope.late || launched.late === true,
+      otherUser: scope.otherUser || launched.otherUser,
+    };
     visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
     if (launched.sameShell) {
       location.adopt(inner);
@@ -355,6 +375,7 @@ function visitCommand(
       captured: launched.captured,
       substitution: outlet.substitution,
       late: scope.late,
+      otherUser: scope.otherUser || launched.otherUser,
     };
     runs.starting?.(run);
     runs.programs.push(run);
@@ -387,7 +408,7 @@ function visitCommand(
  */
 function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late, otherUser: run.otherUser };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':
