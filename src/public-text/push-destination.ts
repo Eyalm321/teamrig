@@ -481,8 +481,8 @@ interface HostAddress {
   readonly path: string;
 }
 
-/** The place one resolved push address names. */
-function placeOf(url: string, { codeHost, platform = process.platform }: PushReads): PushPlace {
+/** The place one address names, as git resolved it. */
+export function placeOf(url: string, { codeHost, platform = process.platform }: Pick<PushReads, 'codeHost' | 'platform'>): PushPlace {
   if (/^[A-Za-z0-9+.-]+::/.test(url)) {
     return unplaced('the address names a remote helper');
   }
