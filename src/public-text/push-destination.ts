@@ -29,7 +29,7 @@ export type PushPlace =
 export interface PushDestination {
   /** Every place the push goes, at least one. */
   readonly places: readonly PushPlace[];
-  /** True when a program before the push may make commits (`npm version`), so what the push sends cannot be read yet. */
+  /** True when what the line does before the push may make commits or move refs, so what the push sends cannot be read yet. */
   readonly textUnread: boolean;
 }
 
@@ -39,7 +39,7 @@ export interface BeforePush {
   readonly placing: boolean;
   /** True when it may change the checked-out branch or its remote, which picks the remote of a push that names none. */
   readonly branch: boolean;
-  /** True when a program that makes commits of its own runs. */
+  /** True when a program that makes commits of its own runs, or a git command that may make an object or move a ref. */
   readonly commits: boolean;
 }
 
@@ -77,9 +77,16 @@ const PUSH_PLACING: PlacingRule = {
 const PUSH_COMMANDS: ReadonlySet<string> = new Set(['push', 'send-pack', 'http-push']);
 /** Git commands that check out another branch. */
 const BRANCH_MOVES: ReadonlySet<string> = new Set(['checkout', 'switch', 'rebase', 'bisect', 'symbolic-ref']);
-/** Git commands that change the current branch's remote, or its name, only by an option. */
-const BRANCH_SETTERS: ReadonlySet<string> = new Set(['branch', 'push', 'pull', 'fetch']);
-const BRANCH_OPTION = /^(?:-u|--set-upstream(?:-to)?(?:=|$)|--unset-upstream$|-[mM]$|--move$)/;
+/**
+ * Git commands that change the current branch's remote, or its name, only by an option: its letter, alone or among
+ * others in one word, and its long names. `-o` of a push takes the rest of its word. `-u` of a fetch is another option.
+ */
+const BRANCH_SETTERS: ReadonlyMap<string, { readonly short?: RegExp; readonly long: readonly string[] }> = new Map([
+  ['branch', { short: /^-[^-]*[umM]/, long: ['set-upstream-to', 'unset-upstream', 'move'] }],
+  ['push', { short: /^-[^-o]*u/, long: ['set-upstream'] }],
+  ['pull', { long: ['set-upstream'] }],
+  ['fetch', { long: ['set-upstream'] }],
+]);
 
 /** The gh commands that check out a pull request's branch. */
 const GH_CHECKOUTS: readonly string[] = ['gh pr checkout', 'gh co'];
@@ -109,12 +116,56 @@ function isPush(run: ProgramRun): boolean {
   return command !== undefined && (PUSH_COMMANDS.has(command) || (command === 'subtree' && run.args.some((word) => word.text === 'push')));
 }
 
+/** `--delete-branch` of `gh pr merge`, or its letter, alone or among others up to one that takes a value, not set to false. */
+const DELETE_BRANCH = /^(?:--delete-branch|-[^-=AFRbt]*d)(?!=(?:0|f|F|false|FALSE|False)$)/;
+
+/** True for a `gh pr merge` that deletes the merged branch: it checks out the base branch and pulls it. */
+function deletesBranch(run: ProgramRun): boolean {
+  return runsCommand(run, 'gh pr merge') && run.args.some((word) => DELETE_BRANCH.test(word.text));
+}
+
 function changesBranch(run: ProgramRun): boolean {
-  const command = gitCommandOf(run);
-  if (command === undefined) {
-    return GH_CHECKOUTS.some((checkout) => runsCommand(run, checkout));
+  if (run.name !== 'git') {
+    return GH_CHECKOUTS.some((checkout) => runsCommand(run, checkout)) || deletesBranch(run);
   }
-  return BRANCH_MOVES.has(command) || runsCommand(run, 'git stash branch') || (BRANCH_SETTERS.has(command) && run.args.some((word) => BRANCH_OPTION.test(word.text)));
+  const { name, rest } = subcommandOf(run.args, GIT_VALUED_OPTIONS);
+  if (name === undefined) {
+    return false;
+  }
+  const setter = BRANCH_SETTERS.get(name);
+  const sets = ({ text }: ShellWord): boolean => {
+    // git takes any beginning of a long option that fits no other, and stops at one that fits several.
+    const [, given] = /^--([a-z][a-z-]*)/.exec(text) ?? [];
+    return setter?.short?.test(text) === true || (given !== undefined && setter?.long.some((option) => option.startsWith(given)) === true);
+  };
+  return BRANCH_MOVES.has(name) || runsCommand(run, 'git stash branch') || rest.some(sets);
+}
+
+/** Git commands that may make an object or move a ref, whatever their words. */
+const REF_MOVES: ReadonlySet<string> = new Set([
+  ...['commit', 'merge', 'am', 'cherry-pick', 'revert', 'reset', 'pull', 'fetch', 'update-ref', 'subtree', 'filter-branch', 'replace'],
+  ...BRANCH_MOVES,
+]);
+/** The options with which `git branch` and `git tag` list, whatever names follow. */
+const LIST_OPTION = /^(?:-l|--(?:list|show-current|(?:no-)?(?:contains|merged)|points-at))(?:=|$)/;
+/** The options that go with a listing, or list by themselves when no name follows. */
+const LISTING_OPTION = /^(?:-[arv]+|-n\d*|--(?:all|remotes|verbose|(?:no-)?(?:column|color)|format|sort|ignore-case)(?:=.*)?)$/;
+
+/** True when `run` is a git command that may make an object or move a ref, not a form of one that only shows them. */
+function changesRefs(run: ProgramRun): boolean {
+  const { name, rest } = subcommandOf(run.args, GIT_VALUED_OPTIONS);
+  if (run.name !== 'git' || name === undefined) {
+    return false;
+  }
+  if (name === 'stash' || name === 'notes') {
+    const [action] = rest;
+    return action === undefined ? name === 'stash' : !['list', 'show', 'get-ref'].includes(action.text);
+  }
+  if (name === 'branch' || name === 'tag') {
+    const lists = rest.some((word) => LIST_OPTION.test(word.text));
+    return !rest.every((word) => !word.dynamic && (word.text.startsWith('-') ? LIST_OPTION.test(word.text) || LISTING_OPTION.test(word.text) : lists));
+  }
+  return REF_MOVES.has(name);
 }
 
 /** `before` with what `runs` add to it. */
@@ -122,14 +173,16 @@ function and(before: BeforePush, runs: LineRuns): BeforePush {
   return {
     placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING),
     branch: before.branch || runs.programs.some(changesBranch),
-    commits: before.commits || runs.programs.some((run) => COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
+    commits: before.commits || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
   };
 }
 
 /**
  * What the line does before each of its pushes, in their order; `pushes` is how many the push reader found in the same
- * text ({@link PushCommand}). Only what comes before a push bears on it. When the two readers do not count the same
- * pushes, as with one behind an alias, it cannot tell which comes when, so all the line does counts for each.
+ * text ({@link PushCommand}). Only what comes before a push bears on it, but all the line does counts for one in a loop,
+ * a function's body, a `trap` handler or a list in the background, which may run after what stands behind it. When the
+ * two readers do not count the same pushes, as with one behind an alias, it cannot tell which comes when, so all the
+ * line does counts for each.
  */
 export function beforePushes(command: string, context: ProgramsContext, pushes: number): readonly BeforePush[] {
   const parts = runsCutBefore(command, context, isPush);
@@ -139,7 +192,11 @@ export function beforePushes(command: string, context: ProgramsContext, pushes: 
     before = and(before, part);
     each.push(before);
   }
-  return parts.length === pushes + 1 ? each.slice(0, pushes) : Array.from({ length: pushes }, () => before);
+  return Array.from({ length: pushes }, (_, index) => {
+    // The part a push opens has it as its first program.
+    const inTurn = parts.length === pushes + 1 && parts[index + 1]?.programs[0]?.late !== true;
+    return (inTurn ? each[index] : undefined) ?? before;
+  });
 }
 
 /** Every place `push` goes, with `before` what the line does ahead of it. */

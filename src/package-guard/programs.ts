@@ -1,4 +1,5 @@
 import { launch, programName, staticWord, type Assignment, type EnvEdits, type Launch } from '../push-guard/launchers.ts';
+import { lateCommands } from './late-commands.ts';
 import { packagedStartOf } from './packaged.ts';
 import { Location } from '../push-guard/location.ts';
 import { redirectsInput, stdinUse } from '../push-guard/stdin.ts';
@@ -49,6 +50,8 @@ export interface ProgramRun {
   readonly captured: boolean;
   /** Set when it runs inside a substitution or a PowerShell `( )`: its output becomes a value of the command holding it. */
   readonly substitution: Substitution | undefined;
+  /** True when it may run later than it stands, after what the line holds behind it; see {@link lateCommands}. */
+  readonly late: boolean;
 }
 
 /** Where a command's output goes when it pipes it on to the next command. */
@@ -174,12 +177,14 @@ interface Scope {
   readonly runnerArgs: readonly ShellWord[] | undefined;
   /** The outermost package runner or version manager that starts it; see {@link ProgramRun.packageRunner}. */
   readonly packageRunner: ShellWord | undefined;
+  /** See {@link ProgramRun.late}. */
+  readonly late: boolean;
 }
 
 /** The outlet of the line's own commands: the screen. */
 const SCREEN: Outlet = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined };
+const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false };
 
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -256,7 +261,8 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
   const unheld: Array<{ readonly nesting: number; readonly slot: OpenSubstitution }> = [];
   /** PowerShell: the groups the reader is inside, innermost last. */
   const groups: Group[] = [];
-  for (const command of commands) {
+  const late = lateCommands(commands, dialect);
+  for (const [index, command] of commands.entries()) {
     const pipeIn = pipes.get(command.nesting);
     const ownPipe: OpenPipe | undefined = PIPE_END.test(command.terminator) ? { into: undefined } : undefined;
     if (ownPipe === undefined) {
@@ -281,7 +287,7 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
     }
     location.enter(command.subshells);
     const inlet: Inlet = { fromPipe: pipeIn !== undefined, text: stdin, fed: pipeIn !== undefined || stdin !== undefined || (fed && command.nesting === 0) };
-    const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, scope, runs);
+    const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
     if (pipeIn !== undefined) {
       pipeIn.into = visited?.run;
     }
@@ -324,7 +330,8 @@ function visitCommand(
   if (launched.kind === 'script') {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs }, runs, outlet, inlet.fed);
+    const started: Scope = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+    visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
     if (launched.sameShell) {
       location.adopt(inner);
     }
@@ -347,6 +354,7 @@ function visitCommand(
       pipe: outlet.pipe,
       captured: launched.captured,
       substitution: outlet.substitution,
+      late: scope.late,
     };
     runs.starting?.(run);
     runs.programs.push(run);
@@ -379,7 +387,7 @@ function visitCommand(
  */
 function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':
