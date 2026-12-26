@@ -1,6 +1,7 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { findGitInvocations, type ConfigValue } from '../push-guard/invocations.ts';
@@ -78,14 +79,23 @@ describe('pushRefs with git itself', () => {
         .map((row): [string, string] => [row.slice(0, row.indexOf(' ')), row.slice(row.indexOf(' ') + 1)]),
     );
 
+  // Asked of git once: every push below is a dry run, so the other side stays as it is.
+  const there = refsIn(far);
+  const commits = new Map<string, boolean>();
+  /** True when `id` leads to a commit; kept, as an id names the same object for good. */
+  function isCommit(id: string): boolean {
+    const found = commits.get(id) ?? git(repo.dir, ['cat-file', '-e', `${id}^{commit}`]).status === 0;
+    commits.set(id, found);
+    return found;
+  }
+
   /** The refs of `sent` that go to the other side as it stands, its marks settled as git would settle them. */
   function settled(sent: readonly SentRef[]): string[] {
-    const there = refsIn(far);
     const goes = sent.filter(({ dst, only }) => only === undefined || there.has(dst) === (only === 'known'));
     const sure = goes.filter(({ only }) => only === undefined || only === 'known');
     const after = [...new Map([...there, ...sure.map(({ dst, id }): [string, string] => [dst, id])]).values()];
-    const isCommit = (id: string): boolean => git(repo.dir, ['cat-file', '-e', `${id}^{commit}`]).status === 0;
-    const led = git(repo.dir, ['for-each-ref', '--format=%(refname)', ...after.filter(isCommit).map((id) => `--merged=${id}`), 'refs/tags/']).stdout.split(/\r?\n/);
+    const reached = goes.some(({ only }) => only === 'reached');
+    const led = reached ? git(repo.dir, ['for-each-ref', '--format=%(refname)', ...after.filter(isCommit).map((id) => `--merged=${id}`), 'refs/tags/']).stdout.split(/\r?\n/) : [];
     return goes
       .filter(({ dst, only }) => only !== 'reached' || led.includes(dst))
       .map(({ dst, id }) => `${dst} ${id}`)
@@ -96,19 +106,25 @@ describe('pushRefs with git itself', () => {
   function dryRun(line: string): string[] | undefined {
     const words = line.replaceAll("'", '').split(' ').slice(1);
     const run = spawnSync('git', [words[0] ?? '', '--dry-run', ...(words[0] === 'push' ? ['--porcelain'] : []), ...words.slice(1)], { cwd: repo.dir, env: repo.env, encoding: 'utf8' });
-    const rows = run.stdout.split(/\r?\n/).map((row) => /^[ +*=!]\t([^\t]+):([^\t:]+)\t/.exec(row));
-    const named = rows.filter((row) => row !== null).map(([, from = '', to = '']) => `${to} ${repo.git('rev-parse', from).trim()}`);
-    return run.status === 0 ? named.sort() : undefined;
+    if (run.status !== 0) {
+      return undefined;
+    }
+    const rows = run.stdout.split(/\r?\n/).map((row) => /^[ +*=!]\t([^\t]+):([^\t:]+)\t/.exec(row)).filter((row) => row !== null);
+    const ids = rows.length === 0 ? [] : repo.git('rev-parse', ...rows.map(([, from = '']) => from)).trim().split(/\r?\n/);
+    assert.equal(ids.length, rows.length, `one id for each ref git names for ${line}`);
+    return rows.map(([, , to = ''], at) => `${to} ${ids[at]}`).sort();
   }
 
   type Setting = readonly [key: string, value: string];
-  /** Runs `work` with `settings` in the repository's config, and takes them out again. */
+  const configFile = join(repo.dir, '.git', 'config');
+  const config = readFileSync(configFile, 'utf8');
+  /** Runs `work` with `settings` in the repository's config, and puts the file back as it was. */
   async function having(settings: readonly Setting[], work: () => Promise<void>): Promise<void> {
     settings.forEach(([key, value]) => repo.git('config', '--add', key, value));
     try {
       await work();
     } finally {
-      new Set(settings.map(([key]) => key)).forEach((key) => repo.git('config', '--unset-all', key));
+      writeFileSync(configFile, config);
     }
   }
 
