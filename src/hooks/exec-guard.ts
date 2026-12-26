@@ -617,6 +617,8 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
     envEdits: each.flatMap((runs) => runs.envEdits),
     files: each.flatMap((runs) => runs.files),
     moves: each.flatMap((runs) => runs.moves),
+    unreadEvals: each.flatMap((runs) => runs.unreadEvals),
+    loneRedirections: each.flatMap((runs) => runs.loneRedirections),
   };
 }
 

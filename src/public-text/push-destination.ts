@@ -2,10 +2,11 @@ import { onLocalDrive } from '../core/local-drive.ts';
 import { GIT_PLACING_VARIABLES, placementInDoubt, type PlacingRule } from '../hooks/gh-write-refusals.ts';
 import { runsCutBefore, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { subcommandOf } from '../package-guard/runners.ts';
-import { GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
+import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import { gitBoolean, pushRemoteOf } from '../push-guard/mirror-remote.ts';
 import type { PushCommand, RepoState } from '../push-guard/push.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
+import { mayChangeGitConfig } from './config-change.ts';
 import { onlyShowsConfig } from './config-reads.ts';
 
 /**
@@ -29,18 +30,29 @@ export type PushPlace =
 export interface PushDestination {
   /** Every place the push goes, at least one. */
   readonly places: readonly PushPlace[];
-  /** True when what the line does before the push may make commits or move refs, so what the push sends cannot be read yet. */
+  /**
+   * True when what the line does before the push, an earlier push into a folder included, may make commits or move
+   * refs, so what the push sends cannot be read yet.
+   */
   readonly textUnread: boolean;
 }
 
-/** What the line does before one of its pushes that bears on where that push goes, or on what it sends. */
-export interface BeforePush {
+/** What the line does before one of its pushes, but for its other pushes, that bears on where that push goes or what it sends. */
+interface PlaceDoubts {
   /** True when it may change where git pushes from the folder: its remotes, its config, or what git reads them by. */
   readonly placing: boolean;
   /** True when it may change the checked-out branch or its remote, which picks the remote of a push that names none. */
   readonly branch: boolean;
   /** True when a program that makes commits of its own runs, or a git command that may make an object or move a ref. */
   readonly commits: boolean;
+  /** True when the push runs as another user, by whose config and remotes git then goes. */
+  readonly otherUser: boolean;
+}
+
+/** What the line does before one of its pushes that bears on where that push goes, or on what it sends. */
+export interface BeforePush extends PlaceDoubts {
+  /** The pushes that may run before it, each with what comes before that one; no more than one past {@link EARLIER_READ}. */
+  readonly earlier: readonly { readonly push: PushCommand; readonly before: PlaceDoubts }[];
 }
 
 /** What git answered one query: its exit code, null when it gave none, and what it printed. */
@@ -144,6 +156,7 @@ function changesBranch(run: ProgramRun): boolean {
 /** Git commands that may make an object or move a ref, whatever their words. */
 const REF_MOVES: ReadonlySet<string> = new Set([
   ...['commit', 'merge', 'am', 'cherry-pick', 'revert', 'reset', 'pull', 'fetch', 'update-ref', 'subtree', 'filter-branch', 'replace'],
+  ...['fast-import', 'citool', 'gui', 'svn', 'p4', 'quiltimport'],
   ...BRANCH_MOVES,
 ]);
 /** The options with which `git branch` and `git tag` list, whatever names follow. */
@@ -151,11 +164,29 @@ const LIST_OPTION = /^(?:-l|--(?:list|show-current|(?:no-)?(?:contains|merged)|p
 /** The options that go with a listing, or list by themselves when no name follows. */
 const LISTING_OPTION = /^(?:-[arv]+|-n\d*|--(?:all|remotes|verbose|(?:no-)?(?:column|color)|format|sort|ignore-case)(?:=.*)?)$/;
 
+/** The actions of `git worktree` and `git remote` that make no commit and move no ref. */
+const STILL_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['worktree', new Set(['list', 'lock', 'unlock', 'move', 'remove', 'prune', 'repair'])],
+  ['remote', new Set(['show', 'get-url', 'set-url', 'set-branches'])],
+]);
+/** `git remote add`'s option that fetches at once. */
+const FETCH_OPTION = /^-(?:-f|[a-z]*f)/;
+
 /** True when `run` is a git command that may make an object or move a ref, not a form of one that only shows them. */
 function changesRefs(run: ProgramRun): boolean {
-  const { name, rest } = subcommandOf(run.args, GIT_VALUED_OPTIONS);
-  if (run.name !== 'git' || name === undefined) {
+  if (run.name !== 'git') {
     return false;
+  }
+  const { name, rest, options } = subcommandOf(run.args, GIT_VALUED_OPTIONS);
+  if (name === undefined || !GIT_BUILTINS.has(name)) {
+    // An alias, a program of another maker, or a word only known when the line runs may do anything.
+    return options.rest.length > 0;
+  }
+  const still = STILL_ACTIONS.get(name);
+  if (still !== undefined) {
+    const action = rest.find((word) => word.dynamic || !word.text.startsWith('-'));
+    const addsOnly = name === 'remote' && action?.text === 'add' && !run.args.some((word) => word.dynamic || FETCH_OPTION.test(word.text));
+    return action !== undefined && !addsOnly && !still.has(action.text);
   }
   if (name === 'stash' || name === 'notes') {
     const [action] = rest;
@@ -169,34 +200,63 @@ function changesRefs(run: ProgramRun): boolean {
 }
 
 /** `before` with what `runs` add to it. */
-function and(before: BeforePush, runs: LineRuns): BeforePush {
+function and(before: PlaceDoubts, runs: LineRuns): PlaceDoubts {
   return {
-    placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING),
+    placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs),
     branch: before.branch || runs.programs.some(changesBranch),
     commits: before.commits || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
+    otherUser: before.otherUser || runs.programs.some((run) => run.otherUser),
   };
 }
 
+/** How many earlier pushes of a line are placed to tell whether one goes into a folder; with more, one is taken to. */
+const EARLIER_READ = 4;
+
 /**
- * What the line does before each of its pushes, in their order; `pushes` is how many the push reader found in the same
- * text ({@link PushCommand}). Only what comes before a push bears on it, but all the line does counts for one in a loop,
- * a function's body, a `trap` handler or a list in the background, which may run after what stands behind it. When the
- * two readers do not count the same pushes, as with one behind an alias, it cannot tell which comes when, so all the
- * line does counts for each.
+ * What the line does before each of its `pushes`, which the push reader found in the same text, in their order. Only
+ * what comes before a push bears on it, but all the line does counts for one in a loop, a function's body, a `trap`
+ * handler or a list in the background, which may run after what stands behind it. When the two readers do not count the
+ * same pushes, as with one behind an alias, it cannot tell which comes when, so all the line does counts for each.
  */
-export function beforePushes(command: string, context: ProgramsContext, pushes: number): readonly BeforePush[] {
+export function beforePushes(command: string, context: ProgramsContext, pushes: readonly PushCommand[]): readonly BeforePush[] {
   const parts = runsCutBefore(command, context, isPush);
-  const each: BeforePush[] = [];
-  let before: BeforePush = { placing: false, branch: false, commits: false };
+  const each: PlaceDoubts[] = [];
+  let before: PlaceDoubts = { placing: false, branch: false, commits: false, otherUser: false };
   for (const part of parts) {
     before = and(before, part);
     each.push(before);
   }
-  return Array.from({ length: pushes }, (_, index) => {
-    // The part a push opens has it as its first program.
-    const inTurn = parts.length === pushes + 1 && parts[index + 1]?.programs[0]?.late !== true;
-    return (inTurn ? each[index] : undefined) ?? before;
+  const counted = parts.length === pushes.length + 1;
+  const all = before;
+  const read = pushes.map((push, index) => {
+    // The part a push opens has that push as its first program.
+    const run = counted ? parts[index + 1]?.programs[0] : undefined;
+    const late = run === undefined || run.late;
+    const doubts = late ? all : (each[index] ?? all);
+    return { push, index, late, before: { ...doubts, otherUser: run === undefined ? all.otherUser : run.otherUser } };
   });
+  // One more than is counted, as a late push leaves itself out.
+  const senders = read.filter(({ push }) => !push.dryRun && !push.help).slice(0, EARLIER_READ + 2);
+  return read.map(({ index, late, before: own }) => ({
+    ...own,
+    earlier: senders.filter((sender) => (late ? sender.index !== index : sender.index < index)).slice(0, EARLIER_READ + 1),
+  }));
+}
+
+/**
+ * True when what comes before a push may make commits or move refs of the clone. An earlier push counts when its place
+ * is a folder on this host, or is not known.
+ */
+export async function refsMayMove({ commits, earlier }: BeforePush, reads: PushReads): Promise<boolean> {
+  if (commits || earlier.length > EARLIER_READ) {
+    return true;
+  }
+  for (const { push, before } of earlier) {
+    if ((await placesOf(push, before, reads)).some(({ kind }) => kind === 'local' || kind === 'unplaced')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Every place `push` goes, with `before` what the line does ahead of it. */
@@ -204,7 +264,7 @@ export async function pushDestination(push: PushCommand, before: BeforePush, rea
   const places = await placesOf(push, before, reads);
   const { recurseSubmodules } = push.sends;
   const alone = recurseSubmodules === undefined || (!recurseSubmodules.dynamic && ['no', 'check'].includes(recurseSubmodules.text));
-  return { places: alone ? places : [...places, SUBMODULES], textUnread: before.commits };
+  return { places: alone ? places : [...places, SUBMODULES], textUnread: await refsMayMove(before, reads) };
 }
 
 /**
@@ -215,9 +275,12 @@ export function sendsSubmodules(value: string | undefined): boolean {
   return value !== 'check' && value !== '' && (value === undefined || gitBoolean(value) !== false);
 }
 
-async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads): Promise<readonly PushPlace[]> {
+async function placesOf(push: PushCommand, before: PlaceDoubts, reads: PushReads): Promise<readonly PushPlace[]> {
   if (before.placing) {
     return [unplaced('an earlier command on the line may change where git pushes')];
+  }
+  if (before.otherUser) {
+    return [unplaced('it runs as another user, whose git config says where it goes')];
   }
   if (push.configOverride) {
     return [unplaced('the line sets git config for the push')];
@@ -238,15 +301,21 @@ async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads)
   ]);
   // git exits 1 when no key matches.
   const entries = config.status === 0 || config.status === 1 ? entriesOf(config.stdout) : undefined;
-  const places = address === undefined ? [typedPlace(remote.name, push.rewrites, entries, reads)] : namedPlaces(remote.name, address, entries, reads);
+  const named = address === undefined ? [typedPlace(remote.name, push.rewrites, entries, reads)] : namedPlaces(remote.name, address, entries, reads);
+  const places = push.sends.receivePack ? named.map(receivedByProgram) : named;
   // The last of both keys wins. The commands that apply no address rules (send-pack, http-push) read neither key.
   const recurse = entries?.findLast(({ key }) => key === 'push.recursesubmodules' || key === 'submodule.recurse');
   const more = push.rewrites && push.sends.recurseSubmodules === undefined && recurse !== undefined && sendsSubmodules(recurse.value);
   return more ? [...places, SUBMODULES] : places;
 }
 
+/** `place` for a push that a program of its own takes: a folder on this host does not name the place then. */
+function receivedByProgram(place: PushPlace): PushPlace {
+  return place.kind === 'local' ? unplaced('a program of its own takes the push in that folder') : place;
+}
+
 /** The remote a push goes to, a name or an address: the line's, else its `--repo` value, else the one git picks for the branch. */
-export function remoteOf(push: PushCommand, dir: string, before: BeforePush, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
+export function remoteOf(push: PushCommand, dir: string, before: Pick<BeforePush, 'branch'>, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
   const cannot = (why: string): Extract<PushPlace, { kind: 'unplaced' }> => ({ kind: 'unplaced', why });
   if (push.remoteUnsettled) {
     return cannot('the remote is only known when the line runs');
@@ -268,9 +337,10 @@ const isAddress = (word: string): boolean => /[/\\:]/.test(word) || word === '.'
 
 /**
  * What the config says of where a push goes, in one read: the rewrites of push addresses (`url.<base>.insteadOf`), the
- * names of the remotes, with an address or a program of their own (`remote.<name>.vcs`), and whether submodules go too.
+ * names of the remotes, with an address or a program of their own, one that does the push (`remote.<name>.vcs`) or one
+ * that takes it on the other side (`remote.<name>.receivepack`), and whether submodules go too.
  */
-const PLACE_KEYS = String.raw`^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl|vcs)|push\.recursesubmodules|submodule\.recurse)$`;
+const PLACE_KEYS = String.raw`^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl|vcs|receivepack)|push\.recursesubmodules|submodule\.recurse)$`;
 
 /** One key of the config with its value, undefined for a key that stands with no `=`. */
 interface ConfigEntry {
@@ -297,8 +367,8 @@ function namedPlaces(name: string, { status, stdout }: GitAnswer, entries: reado
   if (entries.some(({ key }) => key === `remote.${name}.vcs`)) {
     return [unplaced('a program of its own does the push to the remote')];
   }
-  const urls = stdout.replace(/\r?\n$/, '').split(/\r?\n/);
-  return urls.map((url) => placeOf(url, reads));
+  const places = stdout.replace(/\r?\n$/, '').split(/\r?\n/).map((url) => placeOf(url, reads));
+  return entries.some(({ key }) => key === `remote.${name}.receivepack`) ? places.map(receivedByProgram) : places;
 }
 
 /** Each `<base>` a config rewrites addresses to, with the prefixes it replaces, in the order git reads them. */

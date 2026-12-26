@@ -37,6 +37,8 @@ interface Surroundings {
   readonly runnerArgs: readonly ShellWord[] | undefined;
   /** True when a PowerShell assignment takes its output, as in `$x = Get-Content f`, so it never reaches the screen. */
   readonly captured: boolean;
+  /** True when `sudo`, `doas`, `su` or `runuser` starts it, so it runs with another user's home and settings. */
+  readonly otherUser: boolean;
 }
 
 /** A program the command line starts, after every wrapper (`env`, `sudo`, `command`, ...) is read. */
@@ -214,6 +216,8 @@ const POWERSHELLS: ReadonlySet<string> = new Set(['pwsh', 'powershell', 'pwsh-pr
 /** Bash options that take the next word as their value. */
 const POSIX_SHELL_VALUED: ReadonlySet<string> = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']);
 
+/** Programs that run a command as another user. */
+const USER_CHANGERS: ReadonlySet<string> = new Set(['sudo', 'doas', 'su', 'runuser']);
 /** Bash's keywords before a command that starts as if they were not there. */
 export const BASH_SKIPPED: ReadonlySet<string> = new Set(['!', '{', '}', 'then', 'else', 'elif', 'do', 'if', 'while', 'until', 'coproc']);
 /** Keywords whose words are data, not a program: `for x in a b`, `case $x in`, or a block's end. */
@@ -419,6 +423,8 @@ class LaunchReader {
   private runnerArgs: readonly ShellWord[] | undefined;
   /** True once a PowerShell assignment is read: its right side's output goes into a variable. */
   private captured = false;
+  /** True once a program that changes the user is read. */
+  private otherUser = false;
 
   constructor(dialect: ShellDialect, stdin: ShellWord | undefined) {
     this.dialect = dialect;
@@ -515,6 +521,7 @@ class LaunchReader {
   }
 
   private named(name: string, args: readonly ShellWord[], head: ShellWord): Step {
+    this.otherUser ||= USER_CHANGERS.has(name);
     // A `-c` command line, `find -exec`, and `trap`'s handler.
     const commanded = this.dialect === 'bash' && COMMAND_OPTION_PROGRAMS.has(name) ? this.commandOption(name, args) : undefined;
     if (commanded !== undefined) {
@@ -565,7 +572,7 @@ class LaunchReader {
     if (name === 'teamrig') {
       return this.teamrig(args, head);
     }
-    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
   }
 
   /**
@@ -694,11 +701,11 @@ class LaunchReader {
   }
 
   private script(script: ShellWord, dialect: ShellDialect, sameShell: boolean, from: readonly ShellWord[]): ScriptLaunch {
-    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
   }
 
   private file(file: ShellWord, dialect: ShellDialect, command: readonly ShellWord[]): FileLaunch {
-    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
   }
 
   /**
@@ -1008,7 +1015,7 @@ class LaunchReader {
       return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
     }
     if (!wraps) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
     }
     const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
     if (shell === undefined) {
@@ -1027,7 +1034,7 @@ class LaunchReader {
       }
     }
     if (end === -1) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
     }
     const words = args.slice(end + 1);
     const [only] = words;
