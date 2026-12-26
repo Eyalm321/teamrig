@@ -482,6 +482,18 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     assert.equal(push?.textUnread, true, 'its text too');
   });
 
+  it('counts all the line does for a push its launcher may run again or not wait for, not for one it runs once and waits for', async () => {
+    const change = 'git remote set-url origin x';
+    const expectPlaced = async (launchers: readonly string[], after: string, place: string): Promise<void> => {
+      const found = await Promise.all(launchers.map(async (launcher) => [launcher, ...(await placed(`${launcher} git push origin a; ${after}`))]));
+      assert.deepEqual(found, launchers.map((launcher) => [launcher, place]));
+    };
+    const again = ['x | xargs -I{}', 'x | entr', 'setsid', 'systemd-run --same-dir', 'teamrig queue --what x --detach --', 'npm exec --workspaces --', 'pnpm -r exec'];
+    await expectPlaced(['nohup', 'timeout 60', 'env X=1', 'time', 'teamrig queue --what x --', 'npm exec --', 'pnpm exec'], change, 'acme/web');
+    await expectPlaced(again, 'echo done', 'acme/web');
+    await expectPlaced(again, change, MAY_MOVE);
+  });
+
   it('marks the text of a push after a program that makes commits, not its place', async () => {
     for (const command of ['npm version patch', 'npm --prefix sub version patch', 'gh pr checkout 7', 'gh -R acme/web pr checkout 7', 'gh pr merge 7 -sd', 'npx standard-version', 'cargo release']) {
       assert.deepEqual(await read(`${command} && git push origin`), [['acme/web', true]], command);

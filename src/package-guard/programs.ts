@@ -1,6 +1,6 @@
 import { launch, programName, staticWord, type Assignment, type EnvEdits, type Launch } from '../push-guard/launchers.ts';
 import { lateCommands } from './late-commands.ts';
-import { packagedStartOf } from './packaged.ts';
+import { packagedStartOf, startsPerPackage } from './packaged.ts';
 import { Location } from '../push-guard/location.ts';
 import { redirectsInput, stdinUse } from '../push-guard/stdin.ts';
 import { parseShell, type Redirection, type ShellCommand, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
@@ -348,7 +348,7 @@ function visitCommand(
       ...scope,
       runner: scope.runner || launched.runner,
       runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
-      late: scope.late || launched.late === true,
+      late: scope.late || launched.late === true || launched.loose === true,
       otherUser: scope.otherUser || launched.otherUser,
     };
     visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
@@ -374,7 +374,7 @@ function visitCommand(
       pipe: outlet.pipe,
       captured: launched.captured,
       substitution: outlet.substitution,
-      late: scope.late,
+      late: scope.late || launched.loose === true,
       otherUser: scope.otherUser || launched.otherUser,
     };
     runs.starting?.(run);
@@ -408,7 +408,7 @@ function visitCommand(
  */
 function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late, otherUser: run.otherUser };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late || startsPerPackage(run.name, run.args), otherUser: run.otherUser };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':
