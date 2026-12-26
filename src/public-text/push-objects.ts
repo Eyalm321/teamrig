@@ -108,8 +108,11 @@ async function writeBare(gitDir: string, format: CloneObjects['format']): Promis
   await writeFile(join(gitDir, 'config'), configFor(format));
 }
 
-/** What `use` makes of the objects of the clone in `dir`. The bare repository is gone when it answers or throws. */
-export async function withPushObjects<T>(dir: string, deps: PushObjectsDeps, use: (git: ObjectsGit) => Promise<T>): Promise<T | UnreadObjects> {
+/**
+ * What `use` makes of the objects of the clone in `dir`; `shallow` tells it that the clone is a shallow one, for a git
+ * that names a missing object and still ends well. The bare repository is gone when it answers or throws.
+ */
+export async function withPushObjects<T>(dir: string, deps: PushObjectsDeps, use: (git: ObjectsGit, shallow: boolean) => Promise<T>): Promise<T | UnreadObjects> {
   const { env, deadline, tempRoot = tmpdir(), maxBytes = MAX_PRINTED_BYTES, runnerOf = nodeProgramRunner } = deps;
   // More folders of objects, named by the caller: git reads a relative one from a folder that is not known here.
   if (Object.entries(env).some(([name, value]) => name.toUpperCase() === ALTERNATES && value !== undefined && value !== '')) {
@@ -155,7 +158,7 @@ export async function withPushObjects<T>(dir: string, deps: PushObjectsDeps, use
       } catch (error) {
         return error instanceof ProgramOutputCapError ? TOO_MUCH : NO_ANSWER;
       }
-    });
+    }, objects.shallow);
   } finally {
     // Again for a while: on Windows a git that was just stopped can still hold the folder. What stays then is empty of text.
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => undefined);
