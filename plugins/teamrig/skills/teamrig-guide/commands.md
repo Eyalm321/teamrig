@@ -12155,7 +12155,11 @@ Flags:
   ([hooks.md](hooks.md#the-mod-the-refreshs-clear)). The request stays pending: the restart ends nothing and asks
   again once the session is quiet.
 - `--why <reason>`: with `--hold`, why the mod holds the ask (one line, up to 200 characters). The restart names
-  the last one when it gives up after an hour, in its log row and the session's inbox line.
+  the last one when it gives up, in its log row and the session's inbox line.
+- `--helpers-since <ms>`: with `--hold`, since when live helpers hold the ask, in milliseconds since 1970. The mod says
+  it only for an ask that reads it, and only while helpers hold it. The restart counts
+  `refresh.helperHoldMaxMinutes` from it. A value that is no whole number, or later than now, counts as not given: the
+  ask is held all the same, and nothing counts towards the cap.
 - `--end`: claim an ask in `end` mode, which the restart posts when the session must start again at a changed
   effort level (a `/clear` keeps the level). It prints `end`; the request stays pending, the mod runs no `/clear`
   and the restart ends the session and starts it again in its tab. On an ask for a `/clear` it declines. An
