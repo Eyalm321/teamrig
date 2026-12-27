@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { caseFileId, type CaseStore } from '../cases/store.ts';
+import { caseFileId, type CaseListing, type CaseStore } from '../cases/store.ts';
 import type { Files } from '../core/files.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
@@ -36,6 +36,12 @@ export interface SourceDeps {
 const QUOTED_LINE = /^[^\S\r\n]*(?:(?:[-*+]|\d+[.)]|[A-Z][\w ]{0,30}:)[^\S\r\n]+)*>/m;
 
 const CHANGED = 'it changed while it was read';
+const NO_RECORD = 'it does not read as a case record';
+
+/** Why a file the system would not give is skipped. */
+function unreadWhy(error: unknown): string {
+  return `it could not be read (${errorCode(error) ?? errorMessage(error)})`;
+}
 
 /** Every source of the team, read. The register's history is read once, for the tasks and for which an import wrote. */
 export async function readSources(deps: SourceDeps): Promise<readonly SourceRead[]> {
@@ -57,33 +63,57 @@ function withSlashes(read: SourceRead): SourceRead {
   };
 }
 
-/** The confirmed case records. One about an imported task may hold that task's title, so it is marked outside. */
-async function readCases({ files, cases, paths }: SourceDeps, imported: ReadonlySet<string>): Promise<SourceRead> {
-  const { headers, skipped: unreadable } = await cases.list({ status: 'confirmed' });
-  const names = await files.list(paths.cases);
-  const documents: RecallDocument[] = [];
-  const skipped = unreadable.map(({ file, why }) => ({ path: join(paths.cases, file), why }));
-  for (const { id } of headers) {
-    const path = join(paths.cases, names.find((name) => caseFileId(name) === id) ?? id);
-    const record = await cases.read(id);
-    if (record?.header.status !== 'confirmed') {
-      skipped.push({ path, why: CHANGED });
-      continue;
-    }
-    const { header, body } = record;
-    documents.push({
-      source: 'case',
-      path,
-      title: `${id} ${header.title}`,
-      body: header.areas.length === 0 ? body : `${body}\nAreas: ${header.areas.join(', ')}\n`,
-      outside: QUOTED_LINE.test(body) || header.tasks.some((task) => imported.has(task)),
-      at: header.at,
-      size: (await files.size(path)) ?? 0,
-      changedAt: (await files.modifiedAt(path)) ?? 0,
-      record: { id, kind: header.kind, model: header.context.model, supersedes: header.supersedes },
-    });
+/**
+ * The confirmed records as the store lists them, or undefined when it cannot: one file that may not be read fails the
+ * whole listing, which its other callers rely on (a check says so; a handover's lines are not drafted twice).
+ */
+async function listedCases(cases: CaseStore): Promise<CaseListing | undefined> {
+  try {
+    return await cases.list({ status: 'confirmed' });
+  } catch {
+    return undefined;
   }
-  return { source: 'case', read: headers.length + unreadable.length, documents, skipped };
+}
+
+/**
+ * The confirmed case records. One about an imported task may hold that task's title, so it is marked outside. Without
+ * a listing each record file is read by its id, so only the one that cannot be read is skipped, with why.
+ */
+async function readCases({ files, cases, paths }: SourceDeps, imported: ReadonlySet<string>): Promise<SourceRead> {
+  const listing = await listedCases(cases);
+  const names = await files.list(paths.cases);
+  const ids = listing?.headers.map(({ id }) => id) ?? [...new Set(names.flatMap((name) => caseFileId(name) ?? []))];
+  const documents: RecallDocument[] = [];
+  const skipped = (listing?.skipped ?? []).map(({ file, why }) => ({ path: join(paths.cases, file), why }));
+  for (const id of ids) {
+    const path = join(paths.cases, names.find((name) => caseFileId(name) === id) ?? id);
+    try {
+      const record = await cases.read(id);
+      if (record?.header.status !== 'confirmed') {
+        if (listing !== undefined) {
+          skipped.push({ path, why: CHANGED });
+        } else if (record === undefined) {
+          skipped.push({ path, why: NO_RECORD });
+        }
+        continue;
+      }
+      const { header, body } = record;
+      documents.push({
+        source: 'case',
+        path,
+        title: `${id} ${header.title}`,
+        body: header.areas.length === 0 ? body : `${body}\nAreas: ${header.areas.join(', ')}\n`,
+        outside: QUOTED_LINE.test(body) || header.tasks.some((task) => imported.has(task)),
+        at: header.at,
+        size: (await files.size(path)) ?? 0,
+        changedAt: (await files.modifiedAt(path)) ?? 0,
+        record: { id, kind: header.kind, model: header.context.model, supersedes: header.supersedes },
+      });
+    } catch (error) {
+      skipped.push({ path, why: unreadWhy(error) });
+    }
+  }
+  return { source: 'case', read: documents.length + skipped.length, documents, skipped };
 }
 
 /** The memory files each AI CLI keeps for the project; one that keeps none teamrig can read adds nothing. */
@@ -133,7 +163,7 @@ async function readNamed(files: Files, source: RecallSourceName, named: readonly
       const size = (await files.size(path)) ?? 0;
       documents.push({ source, path, title: about === null ? name : `${name}: ${about}`, body: text, outside: QUOTED_LINE.test(text), at: changedAt, size, changedAt });
     } catch (error) {
-      skipped.push({ path, why: `it could not be read (${errorCode(error) ?? errorMessage(error)})` });
+      skipped.push({ path, why: unreadWhy(error) });
     }
   }
   return { source, read: documents.length + skipped.length, documents, skipped };
