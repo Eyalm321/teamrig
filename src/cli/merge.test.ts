@@ -8,7 +8,7 @@ import { parseRunRecord } from '../delivery/detached-runs.ts';
 import type { CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
-import { APP, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -176,6 +176,15 @@ describe('teamrig merge', () => {
     await kit.run(MERGE_RUN, { ...IN_WORKTREE, env, mergeGit: git, steps, hooks });
     assert.deepEqual(hooks.commands, ['node merge.ts']);
     assert.deepEqual([hooks.ran[0]?.env['GITHUB_TOKEN'], hooks.ran[0]?.env['NPM_TOKEN']], [undefined, 'not-a-real-credential']);
+  });
+
+  it('starts the merge command without the variables a pinned terminal host says hold its secret', async () => {
+    const MERGE = ['node', 'merge.ts'];
+    const { kit, git, steps } = world({ ...TEAM, ...HIDING_HOSTS, delivery: { repos: { app: { mainCheckout: MAIN_CHECKOUT, merge: { command: MERGE } } } } });
+    const hooks = new FakeHooks(kit.clock).answer(MERGE, { end: 75 });
+    const env = { ...IN_WORKTREE.env, TERM_CHANNEL: 'not-a-real-secret', TERM: 'xterm' };
+    await kit.run(MERGE_RUN, { ...IN_WORKTREE, env, mergeGit: git, steps, hooks });
+    assert.deepEqual(hooks.ran.map((ran) => [ran.env['TERM_CHANNEL'], ran.env['TERM']]), [[undefined, 'xterm']]);
   });
 
   it('refuses a folder outside git', async () => {

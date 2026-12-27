@@ -17,6 +17,7 @@ import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } fr
 import { openKit, reloadTeamConfig, requireConfig, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
+import { hiddenVariablesOf } from '../secret-env.ts';
 import { idFlag, openSessionTab, type SessionTab } from './open.ts';
 
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */
@@ -111,7 +112,7 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
         return load.status === 'loaded' ? launchOf(load.config, id, leadLaunchOf(runtime)).effort : undefined;
       },
     },
-    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv), fallbackCwd: project, hold: personHoldOf(config.refresh) },
+    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh) },
   );
   const line = inboxLineOf(result);
   if (line !== undefined) {
