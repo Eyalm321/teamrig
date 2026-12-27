@@ -78,8 +78,8 @@ out of those. A session's own environment stays as it is.
 - **Only plain names, at most 16.** A name is letters, digits and `_`, no digit first, at most 64 characters. teamrig
   drops any other, and those past the first 16 good ones, says so at the pin, and takes the rest.
 - **Never a name others need.** teamrig drops the names the system works by (`PATH`, `HOME`, `TEMP` and the like),
-  its own (`TEAMRIG_*` and the few others it reads) and those an AI CLI sets for its session. Names are compared
-  without case.
+  its own (`TEAMRIG_*` and the few others it reads), those that tell git and `gh` where to work (`GIT_*`,
+  `GH_CONFIG_DIR`) and those an AI CLI sets for its session. Names are compared without case.
 - **Do not list a name a push or a download needs**, such as `SSH_AUTH_SOCK` or a proxy variable (`HTTPS_PROXY`,
   `NO_PROXY`). teamrig takes it as you say, and the team's hooks and queue steps then run without it.
 - **A team can still ask for one.** A name in the team's `delivery.passEnv` is passed on, listed or not.

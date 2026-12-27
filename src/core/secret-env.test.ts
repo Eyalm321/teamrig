@@ -53,6 +53,14 @@ describe('takenSecretEnv', () => {
     assert.deepEqual(droppedOf(['TEAMRIGS', 'MY_TEAMRIG_KEY', 'LCD_KEY']), []);
   });
 
+  it('never takes a variable that tells git or gh where to work, in any case', () => {
+    const git = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_SSH', 'GIT_SSH_COMMAND', 'git_dir'];
+    for (const name of [...git, 'GH_CONFIG_DIR', 'gh_config_dir']) {
+      assert.deepEqual(droppedOf([name]), [[name, 'needed']], name);
+    }
+    assert.deepEqual(droppedOf(['GITHUB_KEY', 'MY_GIT_KEY', 'GH_CONFIG_DIR_KEY']), []);
+  });
+
   it('never takes a variable a host adapter declares, in any case', () => {
     assert.deepEqual(droppedOf(['agent_run', 'AGENT_HOME', 'AGENT_KEY']), [['agent_run', 'needed'], ['AGENT_HOME', 'needed']]);
     assert.deepEqual(droppedOf(['AGENT_RUN'], NONE), []);
