@@ -57,6 +57,10 @@ export interface GuardedPlace {
   readonly what: string;
   /** What writes it instead, for the reason: `` `teamrig setup hooks` ``. */
   readonly writer: string;
+  /** Why the guard keeps it, for the reason, after "is": what every session's guards run from when left out. */
+  readonly why?: string;
+  /** True for a place whose content is a secret, so the reason names no way to read it. False when left out. */
+  readonly secret?: boolean;
 }
 
 /** The install guard's environment; its `cwd` is the folder the call runs in when the event names none. */
@@ -134,10 +138,10 @@ function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Plat
 }
 
 function reasonOf(reach: string, place: GuardedPlace, routes: FileRoutes | undefined): string {
+  const read = place.secret === true ? 'It holds a secret, so no session reads it either' : `Read it with ${readRouteOf(routes)}`;
   return (
-    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
-    `session writes it: ${place.writer}. Read it with ${readRouteOf(routes)}; do not retry this or route around it: the lead ` +
-    'takes the change.'
+    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is ${place.why ?? "what every session's guards run from"}, ` +
+    `so no session writes it: ${place.writer}. ${read}; do not retry this or route around it: the lead takes the change.`
   );
 }
 

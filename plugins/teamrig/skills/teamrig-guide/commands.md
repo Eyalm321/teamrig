@@ -11774,7 +11774,8 @@ each reason.
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write a tree's pass
 record: a file tool naming a path in a `local-ci` folder, or a shell line naming `local-ci` as a word of its own. It
 also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the line
-samples, the host lock and its line, the pipeline freezes), and a file tool's write in any team's handover folder but
+samples, the host lock and its line, the pipeline freezes), of a file in a team's chat folder and of a team's record of
+host panes, and a file tool's write in any team's handover folder but
 the session's own `<id>/<id>.md` in its own team's. The Read and Grep tools stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard),
 [the delivery guard](hooks.md#before-a-file-write-the-delivery-guard) and
@@ -11795,9 +11796,11 @@ hook payload; otherwise a JSON permission decision `deny` with the reason naming
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write teamrig's own
 install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, its release clones in
-`install`, and the task view overlay's packages in `overlay`) or the hook files of a
+`install`, and the task view overlay's packages in `overlay`), its file of wake tokens (`host-tokens.json`), a team's
+import record or record of host panes (`state/host-panes.json`), or the hook files of a
 host teamrig ships with (the files `teamrig skills step host.hooks-file` names): a file tool whose path reaches one by any
-spelling, or a shell line naming one at all. The kit's `teams/` and the Read tool stay open. See
+spelling, or a shell line naming one at all. The rest of the kit's `teams/` and the Read tool stay open, but for the
+wake tokens, which [the secret guard](hooks.md#before-a-shell-command-or-a-read-the-secret-guard) keeps. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-install-guard).
 
 Flags: none.

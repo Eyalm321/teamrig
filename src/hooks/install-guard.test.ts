@@ -177,6 +177,14 @@ describe('installGuardReply: file tools', () => {
     assert.ok(!reply.reason.includes('Read tool'));
   });
 
+  it("says why a place that no guard runs from is kept, and names no way to read one that holds a secret", async () => {
+    const places: readonly GuardedPlace[] = [{ ...KIT, why: 'what teamrig wakes a session by', secret: true }];
+    const reply = await decide(call('Write', { file_path: 'C:/u/.teamrig/current', content: 'x' }), env({ places }));
+    assert.ok(reply !== undefined);
+    assert.ok(reply.reason.includes('is what teamrig wakes a session by, so no session writes it: run `teamrig` from PATH. It holds a secret, so no session reads it either;'), reply.reason);
+    assert.ok(!reply.reason.includes('Read it with'), reply.reason);
+  });
+
   it('leaves a Read open', async () => {
     assert.equal(await decisionOf(call('Read', { file_path: 'C:/u/.teamrig/current' })), undefined);
   });
