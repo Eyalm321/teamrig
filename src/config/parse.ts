@@ -1235,6 +1235,8 @@ function parseConnectors(read: ConfigReader, raw: JsonRecord): Record<string, Js
 
 const isSha256: Check<string> = (text) => (TERMINAL_HOST_LIMITS.sha256Pattern.test(text) ? undefined : 'expected a sha256: 64 lowercase hex characters');
 
+const isRequestName: Check<string> = (text) => (TERMINAL_HOST_LIMITS.servesPattern.test(text) ? undefined : 'expected a request name: a lower-case letter, then at most 31 letters');
+
 /**
  * `terminalHosts`: each outside host's pin under its name. A pin that names no program, or both a file and a manifest,
  * is an issue and is left out, so teamrig never runs a host on half a pin.
@@ -1286,10 +1288,11 @@ function parsePinnedHost(read: ConfigReader, entry: JsonRecord, at: string): Pin
   // Only the names' shape: which ones are never left out may grow, and is checked at the pin and at use, so no config
   // stops loading for a name it was pinned with.
   const secretEnv = read.stringList(entry, 'secretEnv', at, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
+  const serves = entry['serves'] === undefined ? undefined : read.stringList(entry, 'serves', at, [], isRequestName, TERMINAL_HOST_LIMITS.maxServes);
   if (read.issues.length > issues) {
     return undefined;
   }
-  const rest = { sha256, args, ...(secretEnv.length === 0 ? {} : { secretEnv }) };
+  const rest = { sha256, args, ...(serves === undefined ? {} : { serves }), ...(secretEnv.length === 0 ? {} : { secretEnv }) };
   if (manifest !== undefined) {
     return { manifest, ...rest };
   }

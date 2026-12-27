@@ -61,7 +61,7 @@ teamrig's first request asks what your host serves, and it uses nothing the answ
 
 | Field | Meaning |
 | --- | --- |
-| `requests` | The requests you serve, by the names below. One you leave out is never sent: teamrig answers it as unserved itself. A host without `deliver` gets no wakes; its sessions see new work at their next prompt |
+| `requests` | The requests you serve, by the names below. One you leave out is never sent: teamrig answers it as unserved itself. `teamrig owner pin` keeps the list with your pin for `teamrig check`; what is sent goes by your answer at the time. A host without `deliver` gets no wakes; its sessions see new work at their next prompt |
 | `interfaces` | The interface versions you speak, as `1.0` |
 | `seesDraft` | Whether you can see a pane's input box. With `false`, teamrig treats your panes as never sure to be free of a person's unsent text |
 | `secretEnv` | Optional, since interface 1.25: the names of the environment variables that hold a secret of your own, as `["MYTERM_KEY"]` ([below](#variables-that-hold-your-secret)) |

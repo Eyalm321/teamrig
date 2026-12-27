@@ -6338,10 +6338,14 @@ differ where the pinned version's copy is kept, and, having run the new version 
 interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
 old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
 team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
-no entry for, files that do not match their own manifest, files pinned already unless the host now lists other
-variables to hide, a host whose manifest's runtime is `node` (node may load code from outside the pinned files), a
-version that does not answer or speaks no interface of teamrig's major, and an entry that changed while it ran. A host
-gets its first entry by the owner's edit of the config; this command changes one that is there.
+no entry for, files that do not match their own manifest, files pinned already unless the host now serves other
+requests or lists other variables to hide, a host whose manifest's runtime is `node` (node may load code from outside
+the pinned files), a version that does not answer or speaks no interface of teamrig's major, and an entry that changed
+while it ran. A host gets its first entry by the owner's edit of the config; this command changes one that is there.
+
+The pin keeps the requests the version serves (`serves` in its entry), for `teamrig check`; after `pinned:` the
+`serves` line shows the list pinned until now where it differs. A pin made before teamrig kept that list has none:
+pin the same files again to record it.
 
 A host may say which environment variables hold a secret of its own (`secretEnv` in its capabilities). The `hides`
 line shows them, and after `pinned:` the list pinned until now where it differs; the pin keeps them (`secretEnv` in
@@ -6352,8 +6356,9 @@ The pin it replaces is kept beside the new one (`previous`), and its copy in the
 with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and
 marks it `staged`, so the host runs from the team's copy until the owner pins its folder's files again. A pin that
 was never run has no copy to go back to. The pin before goes back with its own list of variables to hide, none if it
-was made before teamrig kept them; an `asks` line says what the copy lists where that is not the same. Copies no pin
-names, now or before, are removed at each pin.
+was made before teamrig kept them; an `asks` line says what the copy lists where that is not the same. It keeps its
+own list of requests too, or takes its copy's answer where it has none. Copies no pin names, now or before, are
+removed at each pin.
 
 It writes as the owner, so the exec guard refuses it from an agent's tool call, and it refuses itself under
 `$CLAUDECODE`, as `owner note` does; `--preview` too, as it runs code the owner has not pinned.
