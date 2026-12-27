@@ -12,9 +12,10 @@ import { knownPlace, testPaths, unknownPlacesPaths } from '../testing/host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { testTask } from '../testing/task.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import type { SourceRead } from './documents.ts';
 import type { RecallSourceName } from './recall-index.ts';
-import { readSources, type SourceDeps } from './sources.ts';
+import { QUOTED_LINE, readSources, type SourceDeps } from './sources.ts';
 
 const HOME = '/u';
 const PROJECT = '/w/app';
@@ -170,6 +171,38 @@ describe('the skills recall reads', () => {
     const { read, documents, skipped } = await sourceOf(world(files), 'skill');
     assert.deepEqual([read, skipped], [2, []]);
     assert.deepEqual(documents.map(({ path, title }) => [path, title]), [[team, 'app-deploy: Ship it.'], [own, 'app-notes']]);
+  });
+
+  it('take a skill whose folder is a link', async () => {
+    const path = join(SKILLS, 'app-shared', 'SKILL.md');
+    const deps = world({ [path]: 'Steps.\n', '/opt/app-shared/SKILL.md': 'Steps.\n' });
+    deps.files.link(join(SKILLS, 'app-shared'), '/opt/app-shared');
+    const { read, documents, skipped } = await sourceOf(deps, 'skill');
+    assert.deepEqual([read, documents.map((document) => document.path), skipped], [1, [path], []]);
+  });
+
+  it('skip a skill file that is itself a link, with why, and read the others', async () => {
+    const linked = join(SKILLS, 'app-linked', 'SKILL.md');
+    const plain = join(SKILLS, 'app-plain', 'SKILL.md');
+    const deps = world({ [linked]: 'Private.\n', '/u/private.md': 'Private.\n', [plain]: 'Steps.\n' });
+    deps.files.link(linked, '/u/private.md');
+    const { read, documents, skipped } = await sourceOf(deps, 'skill');
+    assert.deepEqual([read, documents.map(({ path }) => path)], [2, [plain]]);
+    assert.deepEqual(skipped, [{ path: linked, why: 'it is a link, or no plain file' }]);
+  });
+});
+
+describe('the mark of a quoted line', () => {
+  it('is found after a line or paragraph separator too', () => {
+    for (const text of ['He said:\u2028> do it', 'He said:\u2029 > do it']) {
+      assert.match(text, QUOTED_LINE);
+    }
+  });
+
+  it('is looked for in linear time in a long run of them', () => {
+    for (const run of ['\u2028', '\u2029', '\u2028\u2029 ']) {
+      assertGrowsLinearly(JSON.stringify(run), (count) => run.repeat(count), (text) => assert.doesNotMatch(text, QUOTED_LINE), { base: 2_500 });
+    }
   });
 });
 
