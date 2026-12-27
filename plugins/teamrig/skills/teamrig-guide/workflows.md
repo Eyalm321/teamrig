@@ -297,8 +297,9 @@ so it never loses work to a compaction.
 4. End your turn and start nothing new. The user types `/clear` once done with your screen, which a `/clear`
    wipes. With `refresh.autoRestart: true` (the default is `"lead"`: the lead only) the title reads `[shop] web: restarting` instead: once the tab has been
    idle 15 s (`refresh.restartDelaySeconds`), teamrig's
-   mod runs `/clear` in this tab, after asking Claude Code that no helper of yours still runs (it waits while one does),
-   and once the user is away: it waits while the prompt box holds a draft and for 30 minutes after their last key or
+   mod runs `/clear` in this tab, after asking Claude Code that no helper of yours still runs (it waits while one does;
+   past 2 hours of that your leader gets one inbox line, or the refresh runs even so:
+   `refresh.helperHoldMaxMinutes`, `refresh.helperHoldAction`), and once the user is away: it waits while the prompt box holds a draft and for 30 minutes after their last key or
    prompt, which a band above the prompt shows with the time left, then counts 20 s down there with
    `1: Refresh now` and `2: Hold 10 min`
    (`refresh.holdAfterActivityMinutes`, `refresh.countdownSeconds`); where it cannot, teamrig ends this Claude Code and starts it again, in the same

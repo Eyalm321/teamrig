@@ -1724,13 +1724,34 @@ then looks each second for an ask for its tab's Claude Code session. It tracks t
 while one runs: the restart takes that one back and asks again once the session is quiet. Otherwise it asks Claude Code
 for the session's agents (`$.agent.list()`). While one is live (not completed, failed or killed; an idle teammate
 counts), or Claude Code will not list them, it runs `teamrig hook clear-claim --hold --why <reason>` and no
-`/clear`: the restart ends nothing, waits for quiet and asks again, and gives up an hour after it started, naming
+`/clear`: the restart ends nothing, waits for quiet and asks again, and gives up after an hour of it, naming
 the last hold's reason in its log row and your inbox line (`it stayed busy for 60 minutes (its tab last held the
 /clear: 1 agent of this session still live: code-reader idle "Map the market-data pages")`: each live agent's type,
 status and task, so one Claude Code still lists after it handed its report back shows which it is). Else it runs
 `teamrig hook clear-claim` and, on `taken`, runs `/clear` the way you would. The `/clear` then runs the
 `SessionStart` hooks above, so `hook refresh-wake` starts your first turn at your handover. A Claude Code that does
 not load mods leaves the ask unclaimed, and the restart ends and restarts the session instead.
+
+The time live helpers hold the refresh has a cap of its own, `refresh.helperHoldMaxMinutes` (120), and does not count
+towards the restart's hour: the restart goes on past it, asking once a minute then, or every
+`refresh.restartDelaySeconds` when that is longer. The mod says since when they hold it (`--helpers-since`), and the
+cap counts from there. Past the cap `refresh.helperHoldAction` decides:
+
+- `ask` (the default) writes one line to the inbox of the session's leader (the sub-lead that lists it, else the
+  lead; the lead's own session gets it itself): `web's refresh is held since 14:05 EST, past
+  refresh.helperHoldMaxMinutes (120 min): 1 agent of this session still live: code-reader idle "Map the market-data
+  pages"`, then that its restart still waits for them, and what the leader can do in its tab. The restart
+  ends no helper and asks on, every 5 minutes, so the refresh comes once they end. It stops 24 hours after it started
+  (an hour past the cap when that is later), as it does after its hour, and the band says so.
+- `clear` runs the refresh through them, which ends them and loses the work they had not handed back. The band says
+  when from their first hold on: `(since 14:05); it refreshes at 16:05 even so`. Your draft, your recent keys, your
+  Hold and the band's count still hold it. It never ends the session itself, even where that runs at another effort
+  level, which then stays.
+
+With `refresh.helperHoldMaxMinutes: 0` nothing happens past any time, and the restart gives up an hour after it started,
+as for a busy session. A list of agents that the AI CLI would not give never counts towards the cap: it holds the
+refresh, and the hour counts. Helpers the transcript shows as running put off the ask for the handover itself, so no
+restart waits for them yet; the cap is for those that only the AI CLI's own list shows, such as an idle teammate.
 
 A `/clear` keeps the session's effort level. So when the session runs at another level than its `launch` entry asks
 (a typed `/effort` after its last start, or one the config changed), the restart posts its ask in `end` mode. The mod
@@ -1750,8 +1771,9 @@ claimed, unless a draft or a live helper holds it. Through each hold before the 
 `/clear`: `teamrig: this session refreshes from its handover; you were active in this tab, so it waits 30 min more`
 (or `you pressed Hold`), counting the time left down, or `teamrig: this session refreshes from its handover once
 nothing holds it: the prompt box holds an unsent draft` for a draft or a live helper. A live helper's hold also says
-since when, `(since 14:05)` on the computer's clock: from the first ask of this restart it held, as long as no draft,
-hold of the person's or turn came between. Those bands draw their buttons
+since when, `(since 14:05)` on the computer's clock: from the first ask it held. A draft or a hold of the person's
+between leaves that time as it is, and so does a restart armed again; a turn, a prompt, or an ask with no live helper
+starts it anew. Those bands draw their buttons
 with no digit, so a digit typed into an empty prompt box stays the person's, and Refresh now only for the person's
 own holds. A turn or a prompt the person sends hides the band, and so does a restart whose next ask is 45 s late; a
 survey Claude Code shows takes its place; the terminal and the desktop app draw it. With both set to 0, only a draft holds the
