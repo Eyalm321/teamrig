@@ -21,6 +21,7 @@ import {
   type TerminalCapabilities,
   type TerminalFailure,
   type TerminalRequest,
+  type TerminalUnanswered,
   type Unserved,
   type Wake,
 } from '../../../plugin-api/index.ts';
@@ -44,6 +45,11 @@ const UNSERVED: Unserved = { kind: 'unserved' };
 
 export function failed(why: string): TerminalFailure {
   return { kind: 'failed', why };
+}
+
+/** The request reached the program and no result teamrig can read came of it: whether the program did it is not known. */
+export function unanswered(why: string): TerminalUnanswered {
+  return { kind: 'unanswered', why };
 }
 
 /** A program's own text as teamrig quotes it: one printable line, cut to `QUOTE_CAP`. */
@@ -70,34 +76,34 @@ export function deliverParams(pane: string, wake: Wake): JsonRecord {
 }
 
 /** What one answer line holds once it is read as JSON-RPC: the result, or why it is no answer to request `id`. */
-export type Reply = { readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure;
+export type Reply = { readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure | TerminalUnanswered;
 
 /**
- * Reads the program's output as the answer to request `id`. Refused: output past the cap, anything but one JSON
+ * Reads the program's output as the answer to request `id`. No answer: output past the cap, anything but one JSON
  * object, another id, a missing result, and a result that names no interface version of the major teamrig speaks.
  * A JSON-RPC error is the program's failure, its message quoted.
  */
 export function replyOf(id: number, output: string): Reply {
   if (Buffer.byteLength(output, 'utf8') > ANSWER_CAP_BYTES) {
-    return failed(`the terminal's answer is over ${ANSWER_CAP_BYTES} bytes`);
+    return unanswered(`the terminal's answer is over ${ANSWER_CAP_BYTES} bytes`);
   }
   const message = parsed(output.trim());
   if (!isRecord(message) || message['jsonrpc'] !== '2.0') {
-    return failed("the terminal's answer is not a JSON-RPC 2.0 message");
+    return unanswered("the terminal's answer is not a JSON-RPC 2.0 message");
   }
   if (message['id'] !== id) {
-    return failed(`the terminal answered another request than ${id}`);
+    return unanswered(`the terminal answered another request than ${id}`);
   }
   if (isRecord(message['error'])) {
     const text = typeof message['error']['message'] === 'string' ? quoted(message['error']['message']) : 'no message';
     return failed(`the terminal refused the request: ${text}`);
   }
   if (!isRecord(message['result'])) {
-    return failed("the terminal's answer holds no result");
+    return unanswered("the terminal's answer holds no result");
   }
   const version = typeof message['result']['interface'] === 'string' ? parseInterfaceVersion(message['result']['interface']) : undefined;
   if (version?.major !== INTERFACE_MAJOR) {
-    return failed(`the terminal's answer names no interface ${INTERFACE_MAJOR}.x version`);
+    return unanswered(`the terminal's answer names no interface ${INTERFACE_MAJOR}.x version`);
   }
   return { kind: 'result', result: message['result'] };
 }
@@ -164,12 +170,13 @@ function mismatch(method: WireMethod): TerminalFailure {
   return failed(`the terminal's answer to ${method} is not one the protocol has`);
 }
 
+/** An open answered in no way the protocol has is no `failed`: the program ran it, so its pane may be there. */
 export function openAnswerOf(result: JsonRecord): OpenAnswer {
   if (result['kind'] === 'opened' && typeof result['pane'] === 'string' && result['pane'] !== '') {
     // Only a literal true counts: any other focusLost value is no claim the protocol has.
     return result['focusLost'] === true ? { kind: 'opened', pane: result['pane'], focusLost: true } : { kind: 'opened', pane: result['pane'] };
   }
-  return commonAnswer(result) ?? mismatch('open');
+  return commonAnswer(result) ?? unanswered(mismatch('open').why);
 }
 
 export function splitAnswerOf(result: JsonRecord): SplitAnswer {

@@ -50,14 +50,14 @@ describe('the terminal protocol wire', () => {
     ['a result whose version is no version', line({ jsonrpc: '2.0', id: 1, result: { interface: '1.x', kind: 'done' } }), "the terminal's answer names no interface 1.x version"],
   ];
   for (const [name, output, why] of refused) {
-    it(`refuses ${name}`, () => {
-      assert.deepEqual(replyOf(1, output), { kind: 'failed', why });
+    it(`takes ${name} for no answer`, () => {
+      assert.deepEqual(replyOf(1, output), { kind: 'unanswered', why });
     });
   }
 
-  it('refuses an answer past the cap before reading it', () => {
+  it('takes an answer past the cap for none before reading it', () => {
     const big = line({ jsonrpc: '2.0', id: 1, result: { ...RESULT, pad: 'x'.repeat(ANSWER_CAP_BYTES) } });
-    assert.deepEqual(replyOf(1, big), { kind: 'failed', why: `the terminal's answer is over ${ANSWER_CAP_BYTES} bytes` });
+    assert.deepEqual(replyOf(1, big), { kind: 'unanswered', why: `the terminal's answer is over ${ANSWER_CAP_BYTES} bytes` });
   });
 
   it("quotes a JSON-RPC error's message as one printable line, cut to the cap", () => {
@@ -112,7 +112,6 @@ describe('the terminal protocol wire', () => {
   });
 
   const mismatched: readonly (readonly [string, () => { readonly kind: string }])[] = [
-    ['an open with an empty pane id', () => openAnswerOf({ kind: 'opened', pane: '' })],
     ['a split answered opened, which only an open answers', () => splitAnswerOf({ kind: 'opened', pane: 'p1' })],
     ['a pane request answered delivered',() => paneAnswerOf('focus', { kind: 'delivered' })],
     ['a close answered selected, which only a focus answers', () => paneAnswerOf('close', { kind: 'selected' })],
@@ -128,6 +127,12 @@ describe('the terminal protocol wire', () => {
       assert.equal(read().kind, 'failed');
     });
   }
+
+  it('answers unanswered for an open whose answer names no pane or is of another kind: it may have opened one', () => {
+    for (const result of [{ kind: 'opened', pane: '' }, { kind: 'opened' }, { kind: 'opened', pane: 7 }, { kind: 'split' }, {}]) {
+      assert.deepEqual(openAnswerOf(result), { kind: 'unanswered', why: "the terminal's answer to open is not one the protocol has" }, JSON.stringify(result));
+    }
+  });
 });
 
 function focusOf(result: Readonly<Record<string, unknown>>): { readonly kind: string } {

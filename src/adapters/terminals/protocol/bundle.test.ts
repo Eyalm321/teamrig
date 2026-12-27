@@ -213,8 +213,10 @@ describe('bundleTransport', () => {
     assert.deepEqual([recorded.runs, thrown.runs], [[], []]);
   });
 
-  it('fails a run past its output cap, as a one-file program', async () => {
+  it('gives no answer for a run past its output cap, as a one-file program', async () => {
     const run = (): Promise<ProgramResult> => Promise.reject(new ProgramOutputCapError('node', PROTOCOL_OUTPUT_CAP_BYTES));
-    assert.match(await failureOf(portsOf({ run })), /printed more than \d+ bytes, so teamrig stopped it/);
+    const answer = await bundleTransport(PIN, portsOf({ run }).ports)(LINE);
+    assert.equal(answer.kind, 'unanswered');
+    assert.match(answer.kind === 'unanswered' ? answer.why : '', /printed more than \d+ bytes, so teamrig stopped it/);
   });
 });

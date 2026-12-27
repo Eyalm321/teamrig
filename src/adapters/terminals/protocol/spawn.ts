@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute } from 'node:path';
 import { KIT_MODE_ENV, ProgramOutputCapError, type Env, type ProgramRequest, type ProgramRunner, type ProgramResult } from '../../../plugin-api/index.ts';
 import type { Transport, TransportAnswer } from './client.ts';
-import { ANSWER_CAP_BYTES, failed, quoted } from './wire.ts';
+import { ANSWER_CAP_BYTES, failed, quoted, unanswered } from './wire.ts';
 
 /**
  * The terminal program the owner pinned (docs/design/public-interface.md, Terminals as a protocol): its absolute path,
@@ -74,11 +74,11 @@ function messageOf(error: unknown): string {
 
 function answerOf(label: string, result: ProgramResult): TransportAnswer {
   if (result.end.kind === 'signal') {
-    return failed(`${label} was stopped by ${result.end.signal}, as when it outlives its time limit`);
+    return unanswered(`${label} was stopped by ${result.end.signal}, as when it outlives its time limit`);
   }
   if (result.end.code !== 0) {
     const [first = ''] = result.stderr.trim().split(/\r?\n/);
-    return failed(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first)}`}`);
+    return unanswered(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first)}`}`);
   }
   return { kind: 'answered', output: result.stdout };
 }
@@ -92,13 +92,24 @@ export interface PinnedRunOptions {
   readonly kitWorld?: string;
 }
 
-/** Runs a checked program once and reads how it ended; `label` names it in a failure. Never a throw. */
+/** Whether a run's rejection is of the stop of a program that had started, which Node reports as it does a failed start. */
+function isFailedStop(error: unknown): boolean {
+  return error instanceof Error && 'syscall' in error && error.syscall === 'kill';
+}
+
+/**
+ * Runs a checked program once and reads how it ended; `label` names it in a failure. `failed` only when the program
+ * never started, so it cannot have done what the request asks. Never a throw.
+ */
 export async function runPinned(label: string, run: ProgramRunner, request: ProgramRequest): Promise<TransportAnswer> {
   try {
     return answerOf(label, await run(request));
   } catch (error) {
     if (error instanceof ProgramOutputCapError) {
-      return failed(`${label} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it`);
+      return unanswered(`${label} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it`);
+    }
+    if (isFailedStop(error)) {
+      return unanswered(`${label} could not be stopped: ${quoted(messageOf(error))}`);
     }
     return failed(`${label} would not start: ${quoted(messageOf(error))}`);
   }

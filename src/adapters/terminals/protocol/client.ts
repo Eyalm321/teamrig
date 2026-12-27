@@ -1,4 +1,13 @@
-import { INTERFACE_VERSION, type JsonRecord, type TerminalCapabilities, type TerminalFailure, type TerminalPort, type TerminalRequest, type Unserved } from '../../../plugin-api/index.ts';
+import {
+  INTERFACE_VERSION,
+  type JsonRecord,
+  type TerminalCapabilities,
+  type TerminalFailure,
+  type TerminalPort,
+  type TerminalRequest,
+  type TerminalUnanswered,
+  type Unserved,
+} from '../../../plugin-api/index.ts';
 import {
   capabilitiesOf,
   deliverAnswerOf,
@@ -15,11 +24,15 @@ import {
   speaksOurMajor,
   splitAnswerOf,
   splitParams,
+  type Reply,
   type WireMethod,
 } from './wire.ts';
 
-/** What came back of one request line: the program's output, or why none came (it would not start, ran out of time). */
-export type TransportAnswer = { readonly kind: 'answered'; readonly output: string } | TerminalFailure;
+/**
+ * What came back of one request line: the program's output, `failed` with why the line never reached it (it would not
+ * start), or `unanswered` with why a program that did start gave no output to read (it ran out of time).
+ */
+export type TransportAnswer = { readonly kind: 'answered'; readonly output: string } | TerminalFailure | TerminalUnanswered;
 
 /**
  * How a request line reaches the outside program and its answer comes back. The pinned program run per request is
@@ -43,7 +56,7 @@ export async function askCapabilities(transport: Transport): Promise<Known> {
   const answer = await transport(requestLine(FIRST_ID, 'capabilities', { interface: INTERFACE_VERSION }));
   const reply = answer.kind === 'answered' ? replyOf(FIRST_ID, answer.output) : answer;
   if (reply.kind !== 'result') {
-    return reply;
+    return failed(reply.why);
   }
   const capabilities = capabilitiesOf(reply.result);
   if (capabilities === undefined) {
@@ -57,11 +70,12 @@ export async function askCapabilities(transport: Transport): Promise<Known> {
  * A terminal reached through the terminal protocol: the port an outside program serves, so the same contract holds
  * it and a built-in terminal. Its first request asks what the program serves, once; a request it did not list answers
  * unserved without running the program, and one it cannot answer, because the program speaks no interface of teamrig's
- * major or answered no capabilities, answers failed with why. Every answer is checked as outside data (`wire.ts`).
+ * major or answered no capabilities, answers failed with why. Only an open tells a request that got no answer from one
+ * that failed, since sending it twice may open two panes. Every answer is checked as outside data (`wire.ts`).
  */
 export function protocolTerminal(transport: Transport): TerminalPort {
   let next = FIRST_ID;
-  const call = async (method: WireMethod, params: JsonRecord): Promise<{ readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure> => {
+  const call = async (method: WireMethod, params: JsonRecord): Promise<Reply> => {
     next += 1;
     const id = next;
     const answer = await transport(requestLine(id, method, params));
@@ -81,8 +95,8 @@ export function protocolTerminal(transport: Transport): TerminalPort {
     return known;
   };
 
-  /** Runs `method` if the program serves it and reads its result with `read`; else unserved, or failed with why. */
-  const served = async <Answer>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord) => Answer): Promise<Answer | Unserved | TerminalFailure> => {
+  /** Runs `method` if the program serves it and reads its result with `read`; else unserved, failed or unanswered with why. */
+  const asked = async <Answer>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord) => Answer): Promise<Answer | Unserved | TerminalFailure | TerminalUnanswered> => {
     const state = await knowing();
     if (state.kind !== 'known') {
       return state;
@@ -94,12 +108,25 @@ export function protocolTerminal(transport: Transport): TerminalPort {
     return reply.kind === 'result' ? read(reply.result) : reply;
   };
 
+  /** `asked` for a request that may be sent again: one that got no answer reads as failed. */
+  const served = async <Answer extends { readonly kind: string }>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord) => Answer): Promise<Answer | Unserved | TerminalFailure> => {
+    const answer = await asked<{ readonly kind: 'read'; readonly answer: Answer }>(method, params, (result) => ({ kind: 'read', answer: read(result) }));
+    switch (answer.kind) {
+      case 'read':
+        return answer.answer;
+      case 'unanswered':
+        return failed(answer.why);
+      default:
+        return answer;
+    }
+  };
+
   return {
     capabilities: async () => {
       const state = await knowing();
       return state.kind === 'known' ? state.capabilities : NOTHING;
     },
-    open: (request) => served('open', openParams(request), openAnswerOf),
+    open: (request) => asked('open', openParams(request), openAnswerOf),
     split: (request) => served('split', splitParams(request), splitAnswerOf),
     focus: (pane) => served('focus', { pane }, (result) => paneAnswerOf('focus', result)),
     close: (pane) => served('close', { pane }, (result) => paneAnswerOf('close', result)),

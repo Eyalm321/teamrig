@@ -128,6 +128,9 @@ The pane states:
   from it.
 - **A channel to a running app stays local.** Bind it to `127.0.0.1`, or a pipe or socket only the user can open.
 - **Answer within 10 seconds**, and keep `why` texts to one short line: teamrig cuts a quote at 300 characters.
+- **Answer every `open`, and `failed` only when no pane opened.** When your program ends with an error code, runs out
+  of time or answers something teamrig cannot read, the pane may be there, so teamrig opens the session nowhere else.
+  `failed` tells it that nothing opened. An `opened` without a pane id counts as no answer.
 
 ## How teamrig runs your host
 
