@@ -385,6 +385,34 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     }
   });
 
+  it("is not placed after a script the line's own shell runs, in each shell", async () => {
+    for (const [dialect, script, other] of [
+      ['bash', '. ./env.sh', 'bash ./env.sh'],
+      ['powershell', String.raw`. .\env.ps1`, String.raw`pwsh -File .\env.ps1`],
+      ['cmd', 'call env.bat', 'pwsh -File env.ps1'],
+    ] as const) {
+      const [push] = pushesOf('git push origin x');
+      assert.ok(push !== undefined);
+      const placeAfter = async (command: string): Promise<string[]> => {
+        const join = dialect === 'cmd' ? '&' : ';';
+        const [before] = beforePushes(`${command} ${join} git push origin x`, { cwd: CWD, home: '/u', dialect }, [push]);
+        assert.ok(before !== undefined);
+        return (await pushDestination(push, before, fake().reads)).places.map(show);
+      };
+      assert.deepEqual(await placeAfter(script), [MAY_MOVE], script);
+      assert.deepEqual(await placeAfter(other), ['acme/web'], other);
+    }
+  });
+
+  it('marks the text of a push after a write to a file of the git folder, its place too', async () => {
+    for (const command of ['cp x .git/HEAD', 'echo x > .git/refs/heads/x', 'sed -i s/a/b/ .git/packed-refs', 'cd .git && cp x HEAD']) {
+      assert.deepEqual(await read(`${command}; git push origin x`), [[MAY_MOVE, true]], command);
+    }
+    for (const command of ['cat .git/HEAD', 'cp x .gitignore', 'cp x .github/a.yml']) {
+      assert.deepEqual(await read(`${command}; git push origin x`), [['acme/web', false]], command);
+    }
+  });
+
   it('is not placed when it runs as another user', async () => {
     for (const line of ['sudo git push origin x', 'sudo -u bob git push origin x', 'doas git push origin x', "su bob -c 'git push origin x'", 'runuser -u bob git push origin x', "sudo bash -c 'git push origin x'"]) {
       assert.match((await placed(line)).join(), /^\? it runs as another user/, line);

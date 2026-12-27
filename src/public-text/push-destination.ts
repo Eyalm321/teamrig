@@ -6,7 +6,7 @@ import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import { gitBoolean, pushRemoteOf } from '../push-guard/mirror-remote.ts';
 import type { PushCommand, RepoState } from '../push-guard/push.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
-import { mayChangeGitConfig } from './config-change.ts';
+import { mayChangeGitConfig, mayWriteGitFolder } from './config-change.ts';
 import { onlyShowsConfig } from './config-reads.ts';
 
 /**
@@ -43,7 +43,10 @@ interface PlaceDoubts {
   readonly placing: boolean;
   /** True when it may change the checked-out branch or its remote, which picks the remote of a push that names none. */
   readonly branch: boolean;
-  /** True when a program that makes commits of its own runs, or a git command that may make an object or move a ref. */
+  /**
+   * True when a program that makes commits of its own runs, a git command that may make an object or move a ref, or a
+   * write to a file of the git folder.
+   */
   readonly commits: boolean;
   /** True when the push runs as another user, by whose config and remotes git then goes. */
   readonly otherUser: boolean;
@@ -204,7 +207,7 @@ function and(before: PlaceDoubts, runs: LineRuns): PlaceDoubts {
   return {
     placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs),
     branch: before.branch || runs.programs.some(changesBranch),
-    commits: before.commits || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
+    commits: before.commits || mayWriteGitFolder(runs) || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
     otherUser: before.otherUser || runs.programs.some((run) => run.otherUser),
   };
 }

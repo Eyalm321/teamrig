@@ -155,6 +155,8 @@ export interface LineRuns {
   readonly moves: (readonly ShellWord[])[];
   /** The text of each `eval` or `Invoke-Expression` that is only known when the line runs; the shell itself runs it. */
   readonly unreadEvals: ShellWord[];
+  /** The script files PowerShell or cmd runs in its own process, as `. .\x.ps1` and `call x.bat` do. */
+  readonly shellScripts: ShellWord[];
   /** The redirections of each command that has no words, such as `> out.log` alone, which the shell itself opens. */
   readonly loneRedirections: Redirection[];
 }
@@ -231,13 +233,13 @@ interface Walk extends LineRuns {
 }
 
 function noRuns(): LineRuns {
-  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], loneRedirections: [] };
+  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], shellScripts: [], loneRedirections: [] };
 }
 
 /** Takes what `runs` holds, leaving it empty. */
 function takenRuns(runs: LineRuns): LineRuns {
-  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves, unreadEvals, loneRedirections } = runs;
-  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0), unreadEvals: unreadEvals.splice(0), loneRedirections: loneRedirections.splice(0) };
+  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves, unreadEvals, shellScripts, loneRedirections } = runs;
+  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0), unreadEvals: unreadEvals.splice(0), shellScripts: shellScripts.splice(0), loneRedirections: loneRedirections.splice(0) };
   return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
 }
 
@@ -335,6 +337,7 @@ function visitCommand(
     runs.loneRedirections.push(...command.redirections);
   }
   const launched = launch(command.words, dialect, inlet.text);
+  runs.shellScripts.push(...launched.shellScripts);
   if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
     runs.envEdits.push(launched.edits);
   }

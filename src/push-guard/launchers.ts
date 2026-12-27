@@ -292,6 +292,15 @@ export function staticWord(text: string): ShellWord {
   return { text, dynamic: false };
 }
 
+/**
+ * The endings of the scripts a shell runs in its own process when a command names one: cmd does so after `call`. In cmd
+ * one without `call` ends that shell, and one behind `cmd /c` has a shell of its own; both count as well. In bash only
+ * `.` and `source` do so, whatever the file's name.
+ */
+const SHELL_SCRIPTS: Readonly<Record<ShellDialect, RegExp | undefined>> = { bash: undefined, powershell: /\.ps1$/i, cmd: /\.(?:bat|cmd)$/i };
+/** The ending of a file no shell reads as a script; a word only known when the line runs may name one without it. */
+const PROGRAM_FILE = /\.(?:exe|com)$/i;
+
 /** The program a word names, as the guard compares it: the file name, lower case, without `.exe`, `.cmd`, `.bat` or `.com`. */
 export function programName(text: string): string {
   const base = text.slice(Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\')) + 1).toLowerCase();
@@ -435,6 +444,8 @@ class LaunchReader {
   private otherUser = false;
   /** True once a launcher is read that may run its program more than once, or return before it ends. */
   private loose = false;
+  /** The script files read so far that the shell runs in its own process; see {@link SHELL_SCRIPTS}. */
+  readonly shellScripts: ShellWord[] = [];
 
   constructor(dialect: ShellDialect, stdin: ShellWord | undefined) {
     this.dialect = dialect;
@@ -516,6 +527,7 @@ class LaunchReader {
    */
   private dynamicHead(words: readonly ShellWord[], head: ShellWord): Step {
     if (this.dialect !== 'powershell' || this.called) {
+      this.noteScript(head);
       return { kind: 'opaque', reason: 'the program it runs is only known when it runs', gated: true, command: { program: head, args: words.slice(1) } };
     }
     const right = assignedWords(words);
@@ -531,8 +543,16 @@ class LaunchReader {
     return { kind: 'next', words: right };
   }
 
+  private noteScript(head: ShellWord): void {
+    const scripts = SHELL_SCRIPTS[this.dialect];
+    if (scripts !== undefined && (head.dynamic ? !PROGRAM_FILE.test(head.text) : scripts.test(head.text))) {
+      this.shellScripts.push(head);
+    }
+  }
+
   private named(name: string, args: readonly ShellWord[], head: ShellWord): Step {
     this.otherUser ||= USER_CHANGERS.has(name);
+    this.noteScript(head);
     // A `-c` command line, `find -exec`, and `trap`'s handler.
     const commanded = this.dialect === 'bash' && COMMAND_OPTION_PROGRAMS.has(name) ? this.commandOption(name, args) : undefined;
     if (commanded !== undefined) {
@@ -1169,10 +1189,10 @@ function startProcessParameter(text: string): string | undefined {
 
 /**
  * What one simple command starts, given what it reads on stdin from the line, if anything (see {@link LaunchReader}),
- * and what it changes in the environment of what it starts, whatever that is.
+ * what it changes in the environment of what it starts, whatever that is, and the script files the shell itself runs.
  */
-export function launch(words: readonly ShellWord[], dialect: ShellDialect, stdin?: ShellWord): Launch & { readonly edits: EnvEdits } {
+export function launch(words: readonly ShellWord[], dialect: ShellDialect, stdin?: ShellWord): Launch & { readonly edits: EnvEdits; readonly shellScripts: readonly ShellWord[] } {
   const reader = new LaunchReader(dialect, stdin);
   const launched = reader.read(words);
-  return { ...launched, edits: reader.edits() };
+  return { ...launched, edits: reader.edits(), shellScripts: reader.shellScripts };
 }
