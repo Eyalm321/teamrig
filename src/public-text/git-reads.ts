@@ -57,9 +57,14 @@ const NO_ANSWER: GitAnswer = { status: null, stdout: '' };
 const UNANSWERED = 'git gave no answer';
 const HEADS = 'refs/heads/';
 
-/** The variable that keeps git from fetching an object a partial clone lacks. */
-const NO_LAZY_FETCH = 'GIT_NO_LAZY_FETCH';
-/** The first release that knows it, and the fix releases of older lines that do, each line with its first one. */
+/**
+ * What every read sets: git fetches no object a partial clone lacks, and reads each object itself, not one that a
+ * replacement ref names in its place, as a push sends the object itself.
+ */
+const READ_SETTINGS: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' };
+/** The variables no read takes over: those set here, and the one that has `git config` alone read another file than the push goes by. */
+const NOT_TAKEN = new Set([...Object.keys(READ_SETTINGS), 'GIT_CONFIG']);
+/** The first release that can keep from such a fetch, and the fix releases of older lines that can, each line with its first one. */
 const KNOWN_FROM_MINOR = 45;
 const KNOWN_FROM_PATCH: ReadonlyMap<number, number> = new Map([[39, 4], [40, 2], [41, 1], [42, 2], [43, 4], [44, 1]]);
 /** The config keys that have git fetch an object the clone lacks. */
@@ -75,13 +80,13 @@ function knowsNoLazyFetch({ status, stdout }: GitAnswer): boolean {
 }
 
 /**
- * The environment of the push itself, with prompts and lazy fetches off. Not `gitEnvironment`, which drops the
- * variables that point git at another repository: the push keeps them, so without them the check would read a clone
+ * The environment of the push itself, with prompts off and {@link READ_SETTINGS} on. Not `gitEnvironment`, which drops
+ * the variables that point git at another repository: the push keeps them, so without them the check would read a clone
  * the push does not send from.
  */
 function readEnvironment(env: Env): Env {
-  const kept = Object.entries(withoutPrompts(env)).filter(([name]) => name.toUpperCase() !== NO_LAZY_FETCH);
-  return { ...Object.fromEntries(kept), [NO_LAZY_FETCH]: '1' };
+  const kept = Object.entries(withoutPrompts(env)).filter(([name]) => !NOT_TAKEN.has(name.toUpperCase()));
+  return { ...Object.fromEntries(kept), ...READ_SETTINGS };
 }
 
 /** A folder's config: each key as git writes it, its first and last part in lower case, with its last value. */

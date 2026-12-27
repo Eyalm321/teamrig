@@ -1,5 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { nodeProgramRunner, ProgramOutputCapError, type ProgramRequest, type ProgramResult, type ProgramRunner } from '../core/program-runner.ts';
@@ -92,14 +93,16 @@ describe('lineReads: each run', () => {
     assert.deepEqual(git.runs, []);
   });
 
-  it('keeps the environment the push will have, with prompts, lazy fetches and the index monitor off', async () => {
-    const own = { PATH: '/bin', GIT_DIR: '/w/other/.git', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.pushDefault', GIT_CONFIG_VALUE_0: 'fork' };
-    const git = fakeGit(cloneWith(''), { env: { ...own, git_terminal_prompt: '1', GIT_ASKPASS: '/opt/ask', Git_No_Lazy_Fetch: '0' } });
+  it('keeps the environment the push will have, with prompts, lazy fetches, replaced objects and the index monitor off, and no other file for git config', async () => {
+    const own = { PATH: '/bin', GIT_DIR: '/w/other/.git', GIT_CONFIG_GLOBAL: '/w/global', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.pushDefault', GIT_CONFIG_VALUE_0: 'fork' };
+    const git = fakeGit(cloneWith(''), {
+      env: { ...own, git_terminal_prompt: '1', GIT_ASKPASS: '/opt/ask', Git_No_Lazy_Fetch: '0', Git_No_Replace_Objects: '0', GIT_CONFIG: '/w/else', Git_Config: '/w/else' },
+    });
     await git.reads.git(DIR, ['one']);
     assert.equal(git.runs.length, 2);
     for (const { program, args, env, cwd } of git.runs) {
       assert.deepEqual([program, cwd, args.slice(0, 2)], ['git', DIR, ['-c', 'core.fsmonitor=false']]);
-      assert.deepEqual(env, { ...own, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_NO_LAZY_FETCH: '1' });
+      assert.deepEqual(env, { ...own, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' });
     }
   });
 
@@ -259,6 +262,29 @@ describe('lineReads with git itself', () => {
     const env = { ...repo.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.pushDefault', GIT_CONFIG_VALUE_0: 'given' };
     const read = await real(env).repoIn([repo.dir]);
     assert.deepEqual(read.config(repo.dir, 'remote.pushDefault'), { kind: 'set', value: 'given' });
+  });
+
+  it("reads the clone's own config where a variable names another file for git config alone", async () => {
+    repo.git('config', 'remote.pushDefault', 'own');
+    const other = join(repo.outside, 'other-config');
+    writeFileSync(other, '[remote]\n\tpushDefault = other\n');
+    const env = { ...repo.env, GIT_CONFIG: other };
+    const read = await real(env).repoIn([repo.dir]);
+    assert.deepEqual(read.config(repo.dir, 'remote.pushDefault'), { kind: 'set', value: 'own' });
+    // git config itself goes by the variable: else the read above proves nothing.
+    const { stdout } = await nodeProgramRunner(LONG_MS)({ program: 'git', args: ['config', 'remote.pushDefault'], cwd: repo.dir, env });
+    assert.equal(stdout, 'other\n');
+  });
+
+  it('reads a replaced commit as it is, which is what a push sends', async () => {
+    const own = repo.git('rev-parse', 'HEAD').trim();
+    const other = repo.git('commit-tree', '-m', 'other words', 'HEAD^{tree}').trim();
+    repo.git('replace', own, other);
+    const words = ['log', '-1', '--format=%s', own];
+    assert.deepEqual(await real().git(repo.dir, words), { status: 0, stdout: 'one\n' });
+    // Without the setting git follows the replacement: else the read above proves nothing.
+    assert.equal(repo.git(...words), 'other words\n');
+    repo.git('replace', '-d', own);
   });
 
   it('gives no answer in a folder that does not exist', async () => {
