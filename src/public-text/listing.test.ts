@@ -9,7 +9,7 @@ import { FakeHttp } from '../testing/fake-http.ts';
 import { listening, stopped } from '../testing/local-server.ts';
 import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { deadlineIn, lineReads } from './git-reads.ts';
-import { listingOf, sentRefs, shownAlready, type Listing, type ListingDeps } from './listing.ts';
+import { fetchRow, listingOf, sentRefs, shownAlready, type Listing, type ListingDeps } from './listing.ts';
 import type { GitAnswer, PushPlace } from './push-destination.ts';
 import type { SentRef } from './push-refs.ts';
 
@@ -91,6 +91,20 @@ describe('listingOf', () => {
   it('reads a long list in linear time', () => {
     const make = (scale: number): HttpResult => answered(advert(Array.from({ length: scale }, (_, index) => [`refs/heads/b${index}`, A])));
     assertGrowsLinearly('a list of refs', make, (answer) => void listingOf(answer), { base: 1_000 });
+  });
+});
+
+describe('fetchRow', () => {
+  it('takes the row a remote fetches by, with or without a filter, and no other', () => {
+    assert.deepEqual(fetchRow('up\t../web (fetch)'), { remote: 'up', url: '../web' });
+    assert.deepEqual(fetchRow('up\t../a (fetch) [b (fetch) [blob:none]'), { remote: 'up', url: '../a (fetch) [b' });
+    for (const row of ['up\t../web (push)', 'up\t../web (fetch) [blob:none', 'up\t../web (fetch) more', '\t../web (fetch)', 'up', '']) {
+      assert.equal(fetchRow(row), undefined, row);
+    }
+  });
+
+  it('reads a long row in linear time', () => {
+    assertGrowsLinearly('a row of open filters', (count) => `up\t${' (fetch) ['.repeat(count)}`, (row) => assert.equal(fetchRow(row), undefined), { base: 500 });
   });
 });
 

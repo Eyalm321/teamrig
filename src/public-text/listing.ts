@@ -119,16 +119,23 @@ const MAX_ASKED = 8;
 /** The share of the time left the listings get together, so that a slow host leaves some for the reads after them. */
 const LISTING_SHARE = 0.5;
 
+/** The remote a row of `git remote -v` fetches from and its address; undefined for any other row. A partial clone's row ends with its filter. */
+export function fetchRow(row: string): { readonly remote: string; readonly url: string } | undefined {
+  // The filter part ends at the next bracket of either kind, so a long row of open ones is still read in linear time.
+  const [, remote, url] = /^([^\t]+)\t(.*) \(fetch\)(?: \[[^[\]]*\])?$/.exec(row) ?? [];
+  return remote === undefined || url === undefined ? undefined : { remote, url };
+}
+
 /** The repositories on the code host the clone fetches from, each with the first remote that does. */
 async function fetchedFrom(dir: string, deps: ListingDeps): Promise<Map<string, string>> {
   const { status, stdout } = await deps.git(dir, ['remote', '-v']);
   const remotes = new Map<string, string>();
-  for (const row of status === 0 ? stdout.split(/\r?\n/) : []) {
-    // The address is as git rewrites it and may hold a key, so nothing but its place goes on. A partial clone's row ends with its filter.
-    const [, remote, url] = /^([^\t]+)\t(.*) \(fetch\)(?: \[[^\]]*\])?$/.exec(row) ?? [];
-    const place = remote === undefined || url === undefined ? undefined : placeOf(url, deps);
-    if (remote !== undefined && place?.kind === 'repo' && !remotes.has(place.repo)) {
-      remotes.set(place.repo, remote);
+  for (const line of status === 0 ? stdout.split(/\r?\n/) : []) {
+    const row = fetchRow(line);
+    // The address is as git rewrites it and may hold a key, so nothing but its place goes on.
+    const place = row === undefined ? undefined : placeOf(row.url, deps);
+    if (row !== undefined && place?.kind === 'repo' && !remotes.has(place.repo)) {
+      remotes.set(place.repo, row.remote);
     }
   }
   return remotes;
