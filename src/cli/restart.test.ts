@@ -190,6 +190,73 @@ describe('teamrig restart', () => {
     assert.deepEqual(processes.ends, [{ pid: CLAUDE.pid, how: 'ask' }]);
   });
 
+  /** Runs the restart of `session` while its tab holds each ask for `why`, a helper that ends after 3 hours. */
+  async function heldByHelper(session: string, config: JsonRecord, why: string): Promise<CliHarness> {
+    const { kit, store, processes } = await armed(true, config, null, session);
+    const asks = new ClearAsks(kit.files, clearAskDir(KIT));
+    const since = kit.clock.now();
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if ((await asks.ask(CLAUDE_SESSION)) === undefined) {
+        return;
+      }
+      if (kit.clock.now() - since < 3 * 3_600_000) {
+        await asks.hold(CLAUDE_SESSION, why, since);
+      } else if (await asks.claim(CLAUDE_SESSION)) {
+        await store.clearRestart(session);
+        await store.setState(session, { phase: 'refreshed', task: 'T3', at: AT });
+      }
+    };
+    const result = await kit.run(['restart', session, '--team', 'app', '--at', AT, '--project', APP], { sessionProcesses: processes, platform: 'win32', sleep });
+    assert.deepEqual([result.code, result.stderr], [EXIT.ok, []]);
+    return kit;
+  }
+
+  /** The lines of a session's inbox. */
+  function inboxLines(kit: CliHarness, session: string): readonly string[] {
+    return (kit.files.get(join(TEAM_HOME, 'state', 'inbox', `${session}.md`)) ?? '').split('\n').filter((line) => line !== '');
+  }
+
+  it("tells the session's own leader once that a helper holds its refresh past 2 hours, by default", async () => {
+    const why = '1 agent of this session still live: Explore running "Find the band"';
+    const led = { ...AUTO_RESTART_TEAM, leads: { bravo: ['alpha'] } };
+    for (const { session, config, leader } of [
+      { session: 'alpha', config: AUTO_RESTART_TEAM, leader: 'lead' },
+      { session: 'alpha', config: led, leader: 'bravo' },
+      { session: 'lead', config: AUTO_RESTART_TEAM, leader: 'lead' },
+    ]) {
+      const kit = await heldByHelper(session, config, why);
+      const [line, ...more] = inboxLines(kit, leader);
+      assert.deepEqual(more, [], `${session} to ${leader}`);
+      assert.match(line ?? '', new RegExp(`teamrig: app-${session}'s refresh is held since \\d\\d:\\d\\d \\S+, past refresh\\.helperHoldMaxMinutes \\(120 min\\): ${why}\\. Its restart still waits`));
+      assert.deepEqual(['lead', 'alpha', 'bravo'].filter((id) => id !== leader).flatMap((id) => inboxLines(kit, id)), [], 'nobody else');
+    }
+  });
+
+  it("leaves the helpers' descriptions out of a line the secret check refuses", async () => {
+    const token = ['xoxb', '-', '1'.repeat(12), '-abc'].join('');
+    const kit = await heldByHelper('alpha', AUTO_RESTART_TEAM, `1 agent of this session still live: Explore running "try ${token}"`);
+    const lines = inboxLines(kit, 'lead');
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /\(120 min\): 1 agent of this session still live\. Its restart still waits/);
+    assert.equal(lines[0]?.includes(token), false);
+  });
+
+  it('tells nobody with refresh.helperHoldMaxMinutes 0', async () => {
+    const { kit, processes } = await armed(true, { ...TEAM, refresh: { autoRestart: true, helperHoldMaxMinutes: 0 } });
+    const asks = new ClearAsks(kit.files, clearAskDir(KIT));
+    const since = kit.clock.now();
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if ((await asks.ask(CLAUDE_SESSION)) !== undefined) {
+        await asks.hold(CLAUDE_SESSION, 'a helper', since);
+      }
+    };
+    const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep });
+    assert.match(result.stdout[0] ?? '', /^FAILED the restart of app-alpha: it stayed busy for 60 minutes/);
+    assert.deepEqual(inboxLines(kit, 'lead'), []);
+  });
+
   it('refuses a time that is not one', async () => {
     const { kit } = await armed(true);
     const result = await kit.run(['restart', 'alpha', '--team', 'app', '--at', 'soon', '--project', APP]);
