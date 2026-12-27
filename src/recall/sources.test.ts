@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { posix } from 'node:path';
 import { formatCaseFile, type CaseHeader } from '../cases/record.ts';
 import { FileCaseStore, type CaseStore } from '../cases/store.ts';
+import { slashed } from '../core/local-path.ts';
 import type { Task } from '../register/fold.ts';
 import { GITHUB_SOURCE } from '../register/model.ts';
 import { CASE_AT, caseHeader } from '../testing/case-records.ts';
@@ -17,16 +18,21 @@ import { readSources, type SourceDeps } from './sources.ts';
 
 const HOME = '/u';
 const PROJECT = '/w/app';
-const CASES = join('/t', 'cases');
-const SKILLS = join('/t', 'skills');
+const CASES = '/t/cases';
+const SKILLS = '/t/skills';
 const HOST = testPaths();
-const MEMORY = knownPlace(HOST.memoryFolder(HOME, PROJECT));
+const MEMORY = slashed(knownPlace(HOST.memoryFolder(HOME, PROJECT)));
 const CHANGED_AT = 7_000;
+
+/** A path as recall gives it: with forward slashes on every OS, where the platform's own `join` has others on Windows. */
+function join(...parts: readonly string[]): string {
+  return slashed(posix.join(...parts));
+}
 
 function world(files: Readonly<Record<string, string>> = {}, tasks: readonly Task[] = [], over: Partial<SourceDeps> = {}): SourceDeps & { readonly files: MemoryFiles } {
   const memory = new MemoryFiles(files, new FakeClock(CHANGED_AT));
   return {
-    cases: new FileCaseStore(memory, CASES, new InlineMutex()),
+    cases: new FileCaseStore(memory, over.paths?.cases ?? CASES, new InlineMutex()),
     paths: { cases: CASES, skills: SKILLS },
     userHome: HOME,
     project: PROJECT,
@@ -46,6 +52,25 @@ async function sourceOf(deps: SourceDeps, source: RecallSourceName): Promise<Sou
 function caseFile(header: Partial<CaseHeader>, body = '## Situation\nThe sync stopped.\n'): string {
   return formatCaseFile({ header: caseHeader({ status: 'confirmed', supersedes: [], ...header }), body });
 }
+
+describe('the path of everything recall reads', () => {
+  it('has forward slashes alone, for each source and for what is skipped, under folders written with backslashes', async () => {
+    const [userHome, project, cases, skills] = ['C:\\u', 'C:\\w\\app', 'C:\\t\\cases', 'C:\\t\\skills'];
+    const memory = join(knownPlace(HOST.memoryFolder(userHome, project)));
+    const files = {
+      'C:/t/cases/C1.md': caseFile({ id: 'C1' }),
+      'C:/t/cases/C2.md': 'no header\n',
+      [join(memory, 'closed.md')]: 'a',
+      [join(memory, 'open.md')]: 'b',
+      'C:/t/skills/app-deploy/SKILL.md': 'Steps.\n',
+    };
+    const deps = world(files, [], { userHome, project, paths: { cases, skills } });
+    deps.files.denyRead(join(memory, 'closed.md'));
+    const reads = await readSources(deps);
+    assert.deepEqual(reads.flatMap(({ documents }) => documents.map(({ path }) => path)), ['C:/t/cases/C1.md', join(memory, 'open.md'), 'C:/t/skills/app-deploy/SKILL.md']);
+    assert.deepEqual(reads.flatMap(({ skipped }) => skipped.map(({ path }) => path)), ['C:/t/cases/C2.md', join(memory, 'closed.md')]);
+  });
+});
 
 describe('the case records recall reads', () => {
   it('are the confirmed ones alone, each with the file to open, its date, kind, model and links', async () => {
@@ -117,9 +142,8 @@ describe('the memory files recall reads', () => {
 
 describe('the skills recall reads', () => {
   it("are the team's and each project folder's, not a folder without a skill file", async () => {
-    // A skill's path has forward slashes on Windows too, where `join` gives the others.
-    const team = '/t/skills/app-deploy/SKILL.md';
-    const own = join(HOST.projectSkills(PROJECT), 'app-notes', 'SKILL.md').replaceAll('\\', '/');
+    const team = join(SKILLS, 'app-deploy', 'SKILL.md');
+    const own = join(HOST.projectSkills(PROJECT), 'app-notes', 'SKILL.md');
     const files = { [team]: '---\ndescription: Ship it.\n---\nSteps.\n', [join(SKILLS, 'app-draft', 'README.md')]: 'none', [own]: 'Keep notes.\n' };
     const { read, documents, skipped } = await sourceOf(world(files), 'skill');
     assert.deepEqual([read, skipped], [2, []]);

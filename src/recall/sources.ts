@@ -3,6 +3,7 @@ import { caseFileId, type CaseStore } from '../cases/store.ts';
 import type { Files } from '../core/files.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
+import { slashed } from '../core/local-path.ts';
 import { skillFolders } from '../doctor/context-files.ts';
 import { memoryFilePaths } from '../memory/files.ts';
 import type { HostPaths } from '../ports/host/index.ts';
@@ -40,7 +41,20 @@ const CHANGED = 'it changed while it was read';
 export async function readSources(deps: SourceDeps): Promise<readonly SourceRead[]> {
   const tasks = [...(await deps.history()).state.tasks.values()];
   const imported = new Set(tasks.filter((task) => isImportSource(task.source)).map((task) => task.id));
-  return [await readCases(deps, imported), await readMemory(deps), await readSkills(deps), readTasks(tasks)];
+  const files = [await readCases(deps, imported), await readMemory(deps), await readSkills(deps)];
+  return [...files.map(withSlashes), readTasks(tasks)];
+}
+
+/**
+ * The one form of a path recall gives, whatever source it comes from: forward slashes on every OS, as a skill's path
+ * has them already. It is turned here, after the files were read by the paths their readers made.
+ */
+function withSlashes(read: SourceRead): SourceRead {
+  return {
+    ...read,
+    documents: read.documents.map((document) => ({ ...document, path: slashed(document.path) })),
+    skipped: read.skipped.map(({ path, why }) => ({ path: slashed(path), why })),
+  };
 }
 
 /** The confirmed case records. One about an imported task may hold that task's title, so it is marked outside. */
