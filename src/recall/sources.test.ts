@@ -117,11 +117,13 @@ describe('the memory files recall reads', () => {
 
 describe('the skills recall reads', () => {
   it("are the team's and each project folder's, not a folder without a skill file", async () => {
-    const own = join(HOST.projectSkills(PROJECT), 'app-notes', 'SKILL.md');
-    const files = { [join(SKILLS, 'app-deploy', 'SKILL.md')]: '---\ndescription: Ship it.\n---\nSteps.\n', [join(SKILLS, 'app-draft', 'README.md')]: 'none', [own]: 'Keep notes.\n' };
+    // A skill's path has forward slashes on Windows too, where `join` gives the others.
+    const team = '/t/skills/app-deploy/SKILL.md';
+    const own = join(HOST.projectSkills(PROJECT), 'app-notes', 'SKILL.md').replaceAll('\\', '/');
+    const files = { [team]: '---\ndescription: Ship it.\n---\nSteps.\n', [join(SKILLS, 'app-draft', 'README.md')]: 'none', [own]: 'Keep notes.\n' };
     const { read, documents, skipped } = await sourceOf(world(files), 'skill');
     assert.deepEqual([read, skipped], [2, []]);
-    assert.deepEqual(documents.map(({ path, title }) => [path, title]), [[join(SKILLS, 'app-deploy', 'SKILL.md'), 'app-deploy: Ship it.'], [own, 'app-notes']]);
+    assert.deepEqual(documents.map(({ path, title }) => [path, title]), [[team, 'app-deploy: Ship it.'], [own, 'app-notes']]);
   });
 });
 
