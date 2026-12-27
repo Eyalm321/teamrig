@@ -1,3 +1,5 @@
+import { SECRET_ENV_LIMITS } from '../core/secret-env-limits.ts';
+
 /**
  * Bounds on config values: the parser enforces them and the JSON schema states them. For the values
  * the core rule pack prints, the pack's budget test renders their extremes, so the always-loaded
@@ -261,13 +263,14 @@ export const CONNECTOR_LIMITS = {
   idPattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
 } as const;
 
-/** Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256 and its arguments. */
+/** Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256, its arguments and its list of secret variables. */
 export const TERMINAL_HOST_LIMITS = {
   maxHosts: 8,
   namePattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
   sha256Pattern: /^[0-9a-f]{64}$/,
   maxArgs: 32,
   argMaxLength: 1024,
+  maxSecretEnv: SECRET_ENV_LIMITS.names,
 } as const;
 
 /** Bounds on `licenses`: a license name with its `!` and exception, how many packages it takes, a `name@version` and its reason. */

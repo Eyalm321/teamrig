@@ -870,6 +870,7 @@ The outside terminal hosts teamrig may run, by name: each a program that speaks 
 | `manifest` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256. |
 | `sha256` (required) | string (matching `^[0-9a-f]{64}$`) |  | The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists. |
 | `args` | array (at most 32 items) of string (1 to 1024 characters) | `[]` | The arguments the host runs with, each as written, with no shell. |
+| `secretEnv` | array (at most 16 items) of string (matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`) | `[]` | The environment variables this version of the host said hold a secret of its own, as teamrig owner pin showed them. teamrig leaves them out of the environment of queued and tested commands, merge, deploy and worktree hooks and refresh.endCommand, except a name the system, teamrig or an AI CLI needs or delivery.passEnv lists. |
 | `staged` | boolean | `false` | The host runs as the team's own copy of the pinned files, since teamrig owner pin --rollback put back a version its folder no longer holds. |
 | `previous` | [object](#terminalhostsprevious) |  | The pin before this one, which teamrig owner pin --rollback puts back. |
 
@@ -883,6 +884,7 @@ The pin before this one, which teamrig owner pin --rollback puts back.
 | `manifest` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256. |
 | `sha256` (required) | string (matching `^[0-9a-f]{64}$`) |  | The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists. |
 | `args` | array (at most 32 items) of string (1 to 1024 characters) | `[]` | The arguments the host runs with, each as written, with no shell. |
+| `secretEnv` | array (at most 16 items) of string (matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`) | `[]` | The environment variables that version said hold a secret of its own: in force again once it is put back, not before. |
 
 ## `chat`
 

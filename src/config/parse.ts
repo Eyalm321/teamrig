@@ -1281,13 +1281,17 @@ function parsePinnedHost(read: ConfigReader, entry: JsonRecord, at: string): Pin
   if ((entry['path'] === undefined) === (entry['manifest'] === undefined)) {
     read.report(at, 'expected one of path (a host of one file) and manifest (its teamrig-host.json)');
   }
+  // Only the names' shape: which ones are never left out may grow, and is checked at the pin and at use, so no config
+  // stops loading for a name it was pinned with.
+  const secretEnv = read.stringList(entry, 'secretEnv', at, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
   if (read.issues.length > issues) {
     return undefined;
   }
+  const rest = { sha256, args, ...(secretEnv.length === 0 ? {} : { secretEnv }) };
   if (manifest !== undefined) {
-    return { manifest, sha256, args };
+    return { manifest, ...rest };
   }
-  return path === undefined ? undefined : { path, sha256, args };
+  return path === undefined ? undefined : { path, ...rest };
 }
 
 /**
