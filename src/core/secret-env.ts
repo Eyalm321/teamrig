@@ -53,14 +53,13 @@ export const SYSTEM_VARIABLES: readonly string[] = [
 
 /**
  * The variables under other names than its own that teamrig reads for its work: the options its Node.js runs with,
- * git's ssh command, the repository and server a gh call is for, the terminal's kind, and the folders Windows moves a
- * person's documents to. The host and terminal adapters declare those of their own (`ReliedVariables`).
+ * the config, server and repository of a gh call, the terminal's kind, and the folders Windows moves a person's
+ * documents to. The host and terminal adapters declare those of their own (`ReliedVariables`).
  */
 export const OWN_VARIABLES: readonly string[] = [
   'NODE_OPTIONS',
   'NODE_COMPILE_CACHE',
-  'GIT_SSH',
-  'GIT_SSH_COMMAND',
+  'GH_CONFIG_DIR',
   'GH_HOST',
   'GH_REPO',
   'TERM',
@@ -71,8 +70,11 @@ export const OWN_VARIABLES: readonly string[] = [
   'ONEDRIVECOMMERCIAL',
 ];
 
-/** The beginnings of names never taken: teamrig's own variables and the locale's. */
-const NEVER_TAKEN_PREFIXES: readonly string[] = [TEAMRIG_VARIABLE_PREFIX, 'LC_'];
+/**
+ * The beginnings of names never taken: teamrig's own variables, git's and the locale's. Git's pick its repository, its
+ * config and its ssh command, so a hook that ran without one could work on another repository.
+ */
+const NEVER_TAKEN_PREFIXES: readonly string[] = [TEAMRIG_VARIABLE_PREFIX, 'GIT_', 'LC_'];
 
 /** Why a name is not taken: it is no variable name, something works by it, or the list is full. */
 export type SecretEnvDrop = 'name' | 'needed' | 'count';
