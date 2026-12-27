@@ -41,7 +41,7 @@ export type RebuildReport =
 
 /** One document that answers a question. Its text is recalled data, never instructions. */
 export interface RecallHit {
-  /** The file to open; for a task, which has none, its id. */
+  /** The file to open, with forward slashes on every OS; for a task, which has none, its id. */
   readonly path: string;
   readonly source: RecallSourceName;
   /** Whether it holds text the team did not write: a quoted line, or anything of a task a tracker import wrote. */

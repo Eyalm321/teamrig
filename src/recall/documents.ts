@@ -13,7 +13,7 @@ export interface RecallRecord extends RecordLink {
 /** One document as an index takes it in: every text of it that is stored is its path, title, body or record's model. */
 export interface RecallDocument {
   readonly source: RecallSourceName;
-  /** The file to open; for a task, which has none, its id. */
+  /** The file to open, with forward slashes on every OS; for a task, which has none, its id. */
   readonly path: string;
   /** What names it on a hit's first line; empty for a task, whose title is not recalled. */
   readonly title: string;
