@@ -2438,6 +2438,8 @@ describe('parseConfig', () => {
       restartDelaySeconds: 30,
       holdAfterActivityMinutes: 0,
       countdownSeconds: 0,
+      helperHoldMaxMinutes: 0,
+      helperHoldAction: 'clear',
       compactCeilingTokens: 0,
       handoverMaxBytes: 0,
       handoverWarnBytes: 0,
@@ -2460,6 +2462,8 @@ describe('parseConfig', () => {
         restartDelaySeconds: 4,
         holdAfterActivityMinutes: 61,
         countdownSeconds: -1,
+        helperHoldMaxMinutes: -1,
+        helperHoldAction: 'end',
         compactCeilingTokens: -1,
         handoverMaxBytes: -1,
         handoverWarnBytes: -1,
@@ -2479,6 +2483,8 @@ describe('parseConfig', () => {
       'refresh.handoverDir',
       'refresh.handoverMaxBytes',
       'refresh.handoverWarnBytes',
+      'refresh.helperHoldAction',
+      'refresh.helperHoldMaxMinutes',
       'refresh.holdAfterActivityMinutes',
       'refresh.restartDelaySeconds',
       'refresh.tabTitle',
@@ -2491,6 +2497,14 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { handoverWarnBytes: 1_000_001 } }).issues), ['refresh.handoverWarnBytes']);
     assert.deepEqual(bad.config.refresh, DEFAULT_REFRESH);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { contextTokens: 10_000_001 } }).issues), ['refresh.contextTokens']);
+  });
+
+  it('caps a hold by helpers at 2 hours and asks by default, up to a day, and names the actions it takes', () => {
+    const { helperHoldMaxMinutes, helperHoldAction } = parseConfig(ROSTER).config.refresh;
+    assert.deepEqual([helperHoldMaxMinutes, helperHoldAction], [120, 'ask']);
+    assert.deepEqual(parseConfig({ ...ROSTER, refresh: { helperHoldMaxMinutes: 1440 } }).issues, []);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { helperHoldMaxMinutes: 1441 } }).issues), ['refresh.helperHoldMaxMinutes']);
+    assert.match(parseConfig({ ...ROSTER, refresh: { helperHoldAction: 'end' } }).issues[0]?.message ?? '', /ask, clear/);
   });
 
   it('reads the hiring settings, defaulting each and refusing a bad policy or scale-out measure', () => {

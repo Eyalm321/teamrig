@@ -124,6 +124,8 @@ export const CONFIG_LIMITS = {
   maxBytesPerHook: { min: 100_000, max: 100_000_000 },
   budgetResets: { maxItems: 20 },
   budgetResetCount: { min: 1, max: 20 },
+  /** 0 turns the cap off; a day at most, as long as a restart its helpers hold waits. */
+  refreshHelperHoldMinutes: { min: 0, max: 1440 },
   hiringReviewDays: { min: 1, max: 90 },
   hiringResumeMaxTokens: { min: 10_000, max: 1_000_000 },
   hiringResumeMaxIdleDays: { min: 1, max: 90 },
