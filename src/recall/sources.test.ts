@@ -90,19 +90,41 @@ describe('the case records recall reads', () => {
     assert.notEqual(skipped[0]?.why, '');
   });
 
-  it('skip one that is confirmed no more, or gone, once it is read', async () => {
+  it('skip one whose file may not be read, with why, and read the others', async () => {
+    const files = {
+      [join(CASES, 'C1-closed.md')]: caseFile({ id: 'C1' }),
+      [join(CASES, 'C2-open.md')]: caseFile({ id: 'C2', title: 'Open' }),
+      [join(CASES, 'C3-draft.md')]: caseFile({ id: 'C3', status: 'draft' }),
+      [join(CASES, 'C4-broken.md')]: 'no header\n',
+    };
+    const deps = world(files);
+    deps.files.denyRead(join(CASES, 'C1-closed.md'));
+    const { read, documents, skipped } = await sourceOf(deps, 'case');
+    assert.deepEqual([read, documents.map(({ title }) => title)], [3, ['C2 Open']]);
+    assert.deepEqual(skipped, [
+      { path: join(CASES, 'C1-closed.md'), why: 'it could not be read (EACCES)' },
+      { path: join(CASES, 'C4-broken.md'), why: 'it does not read as a case record' },
+    ]);
+  });
+
+  it('skip one that is confirmed no more, gone or locked, once it is read', async () => {
     const deps = world();
-    const listed = [caseHeader({ id: 'C1', status: 'confirmed' }), caseHeader({ id: 'C2', status: 'confirmed' })];
+    const listed = ['C1', 'C2', 'C3'].map((id) => caseHeader({ id, status: 'confirmed' }));
     const refuse = (): Promise<never> => Promise.reject(new Error('recall writes no record'));
     const cases: CaseStore = {
       list: () => Promise.resolve({ headers: listed, skipped: [] }),
-      read: (id) => Promise.resolve(id === 'C1' ? { header: caseHeader({ id, status: 'dropped' }), body: '' } : undefined),
+      read: async (id) => {
+        if (id === 'C3') {
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
+        return id === 'C1' ? { header: caseHeader({ id, status: 'dropped' }), body: '' } : undefined;
+      },
       add: refuse,
       update: refuse,
     };
     const { read, documents, skipped } = await sourceOf({ ...deps, cases }, 'case');
-    assert.deepEqual([read, documents], [2, []]);
-    assert.deepEqual(skipped.map(({ why }) => why), ['it changed while it was read', 'it changed while it was read']);
+    assert.deepEqual([read, documents], [3, []]);
+    assert.deepEqual(skipped.map(({ why }) => why), ['it changed while it was read', 'it changed while it was read', 'it could not be read (EBUSY)']);
   });
 
   it('are marked outside for a quoted line, or for a task a tracker import wrote', async () => {
