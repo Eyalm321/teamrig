@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { SHORT_ENV_NAMES } from '../adapters/terminals/protocol/spawn.ts';
 import { loadShippedHosts, type HostSource } from '../composition/host-ports.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { isUnsupported, unsupported, type HostPorts } from '../ports/host/index.ts';
 import type { SecretGuardConfig } from '../config/types.ts';
 import { CREDENTIAL_VARIABLES } from '../core/child-env.ts';
+import { takenSecretEnv } from '../core/secret-env.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { DEFAULT_SECRET_PATHS } from '../secret-guard/paths.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
@@ -63,6 +65,7 @@ import {
   usageOf,
 } from './host.ts';
 import { RefusedError } from './runtime.ts';
+import { neededVariablesOf } from './secret-env.ts';
 
 /** One bare host, kept so a case can tell the very ports it handed in from a copy. */
 const BARE: HostPorts = bareHost();
@@ -803,6 +806,13 @@ describe('reliedVariablesOf', () => {
     assert.deepEqual(relied.filter((name) => name.startsWith('OTHER_')).sort(), ['OTHER_AGENT', 'OTHER_HOME', 'OTHER_KIND', 'OTHER_MODE', 'OTHER_PLAIN', 'OTHER_SESSION', 'OTHER_SOCKET', 'OTHER_TAB']);
     const unbuilt = { ...shippedHost(bare), sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] } };
     assert.deepEqual(reliedVariablesOf({ host: bare, shippedHosts: { unbuilt }, env: {}, platform: 'linux' }), ['UNBUILT_AGENT', 'UNBUILT_SESSION']);
+  });
+
+  it('leaves a terminal host none of them to take, nor one its own process gets or a shipped terminal tells its panes by', async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const needed = await neededVariablesOf({ host: SHIPPED_HOST, shippedHosts, env: {}, platform: 'linux' });
+    assert.notDeepEqual(needed.terminals, []);
+    assert.deepEqual(takenSecretEnv([...needed.names, ...needed.terminals, ...SHORT_ENV_NAMES], needed).taken, []);
   });
 });
 

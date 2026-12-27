@@ -1123,6 +1123,36 @@ describe('parseConfig', () => {
     }
   });
 
+  it('reads the variables a terminal host keeps secret, of the pin and of the one before it, and an empty list as none', () => {
+    const host = { path: '/opt/term/host', sha256: HOST_SHA };
+    const read = (pin: unknown): unknown => {
+      const { config, issues } = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual(issues, []);
+      return config.terminalHosts['term'];
+    };
+    // Which names teamrig never takes may grow, so a config that holds one still loads (core/secret-env.ts).
+    const listed = { ...host, args: [], secretEnv: ['TERM_KEY', 'PATH'] };
+    assert.deepEqual(read({ ...listed, previous: { ...host, secretEnv: ['OLD_KEY'] } }), { ...listed, previous: { ...host, args: [], secretEnv: ['OLD_KEY'] } });
+    assert.deepEqual(read({ ...host, secretEnv: [] }), { ...host, args: [] });
+  });
+
+  it('leaves out a terminal host whose list of secret variables is wrong, as an issue', () => {
+    const host = { path: '/opt/host', sha256: HOST_SHA };
+    const names = (count: number): readonly string[] => Array.from({ length: count }, (_, index) => `KEY_${index}`);
+    const wrong: readonly (readonly [unknown, string])[] = [
+      [{ ...host, secretEnv: 'TERM_KEY' }, 'terminalHosts.term.secretEnv'],
+      [{ ...host, secretEnv: ['TERM-KEY'] }, 'terminalHosts.term.secretEnv[0]'],
+      [{ ...host, secretEnv: ['A'.repeat(65)] }, 'terminalHosts.term.secretEnv[0]'],
+      [{ ...host, secretEnv: names(TERMINAL_HOST_LIMITS.maxSecretEnv + 1) }, 'terminalHosts.term.secretEnv'],
+      [{ ...host, previous: { ...host, secretEnv: [7] } }, 'terminalHosts.term.previous.secretEnv[0]'],
+    ];
+    for (const [pin, at] of wrong) {
+      const parsed = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.terminalHosts], [[at], {}], JSON.stringify(pin));
+    }
+    assert.deepEqual(parseConfig({ ...ROSTER, terminalHosts: { term: { ...host, secretEnv: names(TERMINAL_HOST_LIMITS.maxSecretEnv) } } }).issues, []);
+  });
+
   it('refuses more terminal hosts than the limit', () => {
     const many = Object.fromEntries(Array.from({ length: TERMINAL_HOST_LIMITS.maxHosts + 1 }, (_, index) => [`t${index}`, { path: '/opt/host', sha256: HOST_SHA }]));
     const parsed = parseConfig({ ...ROSTER, terminalHosts: many });

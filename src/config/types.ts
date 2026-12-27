@@ -718,11 +718,12 @@ export interface AutoUpdateConfig {
 
 /**
  * What a pin names (docs/design/public-interface.md, Terminals as a protocol): a program of one file by its own
- * sha256, or a host of more files by its manifest's.
+ * sha256, or a host of more files by its manifest's. `secretEnv`, never empty, is the variables that version said hold
+ * a secret of its own, which teamrig leaves out of the team's commands it starts (core/secret-env.ts).
  */
 export type PinnedHost =
-  | { readonly path: string; readonly sha256: string; readonly args: readonly string[] }
-  | { readonly manifest: string; readonly sha256: string; readonly args: readonly string[] };
+  | { readonly path: string; readonly sha256: string; readonly args: readonly string[]; readonly secretEnv?: readonly string[] }
+  | { readonly manifest: string; readonly sha256: string; readonly args: readonly string[]; readonly secretEnv?: readonly string[] };
 
 /** One outside terminal host the owner pinned. */
 export type TerminalHostPin = PinnedHost & {

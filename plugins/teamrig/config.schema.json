@@ -2081,6 +2081,13 @@
             "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
             "default": []
           },
+          "secretEnv": {
+            "description": "The environment variables this version of the host said hold a secret of its own, as teamrig owner pin showed them. teamrig leaves them out of the environment of queued and tested commands, merge, deploy and worktree hooks and refresh.endCommand, except a name the system, teamrig or an AI CLI needs or delivery.passEnv lists.",
+            "type": "array",
+            "maxItems": 16,
+            "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+            "default": []
+          },
           "staged": {
             "description": "The host runs as the team's own copy of the pinned files, since teamrig owner pin --rollback put back a version its folder no longer holds.",
             "type": "boolean",
@@ -2111,6 +2118,13 @@
                 "type": "array",
                 "maxItems": 32,
                 "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                "default": []
+              },
+              "secretEnv": {
+                "description": "The environment variables that version said hold a secret of its own: in force again once it is put back, not before.",
+                "type": "array",
+                "maxItems": 16,
+                "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
                 "default": []
               }
             }
