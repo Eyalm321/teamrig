@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { HOST_PANES_FILE, HOST_PANES_LOCK, HOST_TOKENS, HOST_TOKENS_LOCK } from '../../core/home.ts';
+import { HOST_PANES_FILE, HOST_PANES_LOCK, HOST_TOKENS, HOST_TOKENS_LOCK, KIT_SECRET_ENTRIES } from '../../core/home.ts';
 import { APP, bash, CliHarness, decisionOf, KIT, reasonOf, TEAM, USER_HOME, type CliResult } from '../../testing/cli-harness.ts';
 
 /** The files a session in an outside terminal host is found and woken by: no session writes them, none reads a token. */
@@ -111,5 +111,94 @@ describe('the file of wake tokens', () => {
     const moved = join(home, HOST_TOKENS);
     assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...options, stdin: fileTool('Read', { file_path: moved }) })), 'deny');
     assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...options, stdin: write(moved) })), 'deny');
+  });
+});
+
+/** The names a write of `name` gives its temporary copy, this teamrig's and an older one's. */
+const copiesOf = (name: string): readonly string[] => [`${name}.77.1.tmp`, `${name}.77.tmp`];
+
+describe("a secret file of the kit home and its temporary copy, which the guards hold as the file", () => {
+  const names = KIT_SECRET_ENTRIES.flatMap((name) => [name, ...copiesOf(name)]);
+
+  it("refuses a session's read, by the read tool, a search or a shell line, and `teamrig view` shows none of it", async () => {
+    const kit = await twoTeams();
+    for (const name of names) {
+      const path = join(KIT, name);
+      await kit.files.write(path, 'wake-alpha');
+      const search = fileTool('Grep', { pattern: 'a', path: KIT, glob: name, output_mode: 'content' });
+      for (const stdin of [fileTool('Read', { file_path: path }), search, bash(`cat ${slashed(path)}`), bash(`cd ${slashed(KIT)} && cat ${name}`)]) {
+        assert.equal(decisionOf(await run(kit, ['secret-guard'], stdin)), 'deny', stdin);
+      }
+      const view = await kit.run(['view', path], { userHome: HOME, platform: process.platform });
+      assert.match(view.stdout.join('\n'), /^REFUSED teamrig secret guard: /, name);
+      assert.doesNotMatch([...view.stdout, ...view.stderr].join('\n'), /wake-alpha/, name);
+    }
+  });
+
+  it("refuses a session's write, by a file tool or a shell line", async () => {
+    const kit = await twoTeams();
+    for (const name of names) {
+      const path = join(KIT, name);
+      for (const stdin of [write(path), edit(path)]) {
+        assert.equal(decisionOf(await run(kit, FILE_TOOLS, stdin)), 'deny', stdin);
+      }
+      for (const line of [`echo {} > ${slashed(path)}`, `cd ${slashed(KIT)} && rm ${name}`]) {
+        assert.equal(decisionOf(await run(kit, ['install-guard'], bash(line))), 'deny', line);
+      }
+    }
+  });
+
+  it('refuses a word whose wildcard reaches the copy', async () => {
+    const kit = await twoTeams();
+    for (const word of [`${HOST_TOKENS}.7*`, `${HOST_TOKENS}.*`, '*.tmp']) {
+      assert.equal(decisionOf(await run(kit, ['secret-guard'], bash(`cat ${slashed(KIT)}/${word}`))), 'deny', word);
+      assert.equal(decisionOf(await run(kit, ['install-guard'], bash(`rm ${slashed(KIT)}/${word}`))), 'deny', word);
+    }
+  });
+
+  it('is refused where TEAMRIG_HOME moves the kit home', async () => {
+    const kit = new CliHarness();
+    const home = join(HOME, 'other-kit');
+    const options = { userHome: HOME, env: { TEAMRIG_HOME: home }, platform: process.platform };
+    for (const name of names) {
+      const path = join(home, name);
+      assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...options, stdin: fileTool('Read', { file_path: path }) })), 'deny', name);
+      assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...options, stdin: write(path) })), 'deny', name);
+    }
+  });
+
+  it('leaves the temporary copy of another file open', async () => {
+    const kit = await twoTeams();
+    const other = join(KIT, 'notes.json.77.1.tmp');
+    for (const stdin of [fileTool('Read', { file_path: other }), write(other)]) {
+      assert.equal(decisionOf(await run(kit, FILE_TOOLS, stdin)), undefined, stdin);
+    }
+    for (const line of [`cat ${slashed(other)}`, `rm ${slashed(other)}`]) {
+      assert.equal(decisionOf(await run(kit, SHELL, bash(line))), undefined, line);
+    }
+  });
+});
+
+describe('the files teamrig makes beside the record of host panes and the locks', () => {
+  const beside = [HOST_PANES_FILE, HOST_PANES_LOCK, `${HOST_PANES_LOCK}.takeover`].flatMap((name) => [name, ...copiesOf(name)]);
+
+  it("are refused to a session's write, by a file tool or a shell line, and a read tool stays open", async () => {
+    const kit = await twoTeams();
+    for (const path of beside.map((name) => join(OTHER_STATE, name))) {
+      assert.equal(decisionOf(await run(kit, FILE_TOOLS, write(path))), 'deny', path);
+      assert.equal(decisionOf(await run(kit, SHELL, bash(`rm ${slashed(path)}`))), 'deny', path);
+      assert.equal(decisionOf(await run(kit, ['install-guard', 'secret-guard'], fileTool('Read', { file_path: path }))), undefined, path);
+    }
+    for (const path of [`${HOST_TOKENS_LOCK}.takeover`, ...copiesOf(HOST_TOKENS_LOCK)].map((name) => join(KIT, name))) {
+      assert.equal(decisionOf(await run(kit, FILE_TOOLS, write(path))), 'deny', path);
+    }
+  });
+
+  it("are refused on a shell line where the own team's config moves the state folder", async () => {
+    const moved = join(HOME, 'moved', 'state');
+    const kit = await twoTeams({ ...TEAM, paths: { state: moved } });
+    for (const name of beside) {
+      assert.equal(decisionOf(await run(kit, SHELL, bash(`rm ${slashed(moved)}/${name}`))), 'deny', name);
+    }
   });
 });

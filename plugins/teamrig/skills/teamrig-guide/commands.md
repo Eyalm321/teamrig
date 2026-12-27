@@ -11807,11 +11807,11 @@ hook payload; otherwise a JSON permission decision `deny` with the reason naming
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write teamrig's own
 install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, its release clones in
-`install`, and the task view overlay's packages in `overlay`), its file of wake tokens (`host-tokens.json`), a team's
+`install`, and the task view overlay's packages in `overlay`), its secret files there (`serve.json`, `serve-hook.key`, `host-tokens.json`), a team's
 import record or record of host panes (`state/host-panes.json`), or the hook files of a
 host teamrig ships with (the files `teamrig skills step host.hooks-file` names): a file tool whose path reaches one by any
 spelling, or a shell line naming one at all. The rest of the kit's `teams/` and the Read tool stay open, but for the
-wake tokens, which [the secret guard](hooks.md#before-a-shell-command-or-a-read-the-secret-guard) keeps. See
+secret files, which [the secret guard](hooks.md#before-a-shell-command-or-a-read-the-secret-guard) keeps. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-install-guard).
 
 Flags: none.

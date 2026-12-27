@@ -639,7 +639,8 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
   alternatives counts as naming one; a `!glob` skips files, so it names none). A folder's `dir/**` names its secret
   files: a glob overrides ripgrep's skips, so it reads a gitignored or hidden `.env` that a search of `dir` by path
   skips; `dir/**/*.ts` names only the kinds searched.
-  The defaults: `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
+  The defaults: the kit home's own secret files (`serve.json`, `serve-hook.key`, `host-tokens.json`, each with its
+  temporary copy), `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
   `~/.aws/credentials`, `**/.kube/config`, `~/.docker/config.json`, `**/.git-credentials`, `~/.config/gh/hosts.yml`,
   `~/AppData/Roaming/GitHub CLI/hosts.yml` (gh's hosts file on Windows),
   `~/.claude/.credentials.json`, `~/.claude/history.jsonl` (the prompt history), both also in the folder
@@ -1158,11 +1159,13 @@ script's, which `teamrig kit install` copies into `versions` (an install from be
 its `bin` on PATH), and `teamrig kit update`'s staging clone; only `node install-teamrig.ts` in the person's own
 terminal and `teamrig kit update --yes` write it.
 
-The guard keeps three records only teamrig's own commands write as well: each team's import record
+The guard keeps the records only teamrig's own commands write as well: each team's import record
 (`state/imported.json`), each team's record of its sessions' panes in outside terminal hosts (`state/host-panes.json`),
-as teamrig closes the panes it names, and the kit home's file of the tokens that wake such sessions
-(`host-tokens.json`). A session may read the first two with its read tool; the third is a secret file, so
-[the secret guard](#before-a-shell-command-or-a-read-the-secret-guard) refuses its read too.
+as teamrig closes the panes it names, and the kit home's secret files: the running `teamrig serve`'s record
+(`serve.json`) and hook key (`serve-hook.key`) and the tokens that wake sessions in such hosts (`host-tokens.json`).
+A session may read the first two with its read tool; the kit home's secret files are refused to its reads too, by
+[the secret guard](#before-a-shell-command-or-a-read-the-secret-guard). Both guards hold the temporary copy teamrig
+writes beside such a file as the file itself.
 
 Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
