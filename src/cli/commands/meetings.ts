@@ -519,12 +519,15 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
   }
   try {
     const project = await sessionProjectOf(runtime, mk.config, id, undefined, mk.from);
-    // The meeting's own tab takes the focus, as focusTab gives it to a running one above (T2510).
+    // The meeting's own tab takes the focus, as focusSession gives it to a running one above.
     const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, ...sessionTerminalOf(mk.config, id), asked: false, focus: 'take', urgent: [ask] });
     if (opened.kind === 'opened') {
       return [`${opened.line}; its first prompt opens the meeting`];
     }
     await asks.post(id, ask);
+    if (opened.kind === 'unanswered') {
+      return [`${opened.line}; the meeting waits as an urgent line too`];
+    }
     const shell = runtime.platform === 'win32' ? ' in PowerShell' : '';
     return [`MANUAL no terminal opened (${opened.reasons.join('; ')}); the meeting waits as an urgent line: open a new terminal and run this${shell}:`, shellCommand(runtime.platform, opened.folder, opened.argv)];
   } catch (error) {

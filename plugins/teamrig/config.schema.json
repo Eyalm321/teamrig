@@ -676,7 +676,7 @@
       "properties": {
         "secretReads": {
           "x-teamrig-served": "value",
-          "description": "A call that would print a secret: cat .env, Get-Content ~/.npmrc, the Read tool on a secret file, env, printenv, Get-ChildItem Env:, echo $GITHUB_TOKEN, kubectl get secret -o yaml, kubectl config view --raw, and a shell line that reads a saved credential out of the host's store, printed or not (gh auth token, git credential fill, CredRead): deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run, which is the owner's call: check flags it (SECRET-GUARD-OFF).",
+          "description": "A call that would print a secret: cat .env, Get-Content ~/.npmrc, the Read tool on a secret file, env, printenv, Get-ChildItem Env:, echo $GITHUB_TOKEN, kubectl get secret -o yaml, kubectl config view --raw, and a shell line that reads a saved credential out of the host's store, printed or not (gh auth token, git credential fill, CredRead): deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run, which is the owner's call: check flags it (SECRET-GUARD-OFF). allow opens the tokens that wake every team's sessions in outside terminal hosts too.",
           "type": "string",
           "enum": ["deny", "ask", "allow"],
           "default": "deny"
@@ -2646,7 +2646,7 @@
           "enum": ["low", "medium", "high", "xhigh", "max"]
         },
         "terminalHost": {
-          "description": "The outside terminal host the team's sessions open in, by its name in terminalHosts, in place of open.terminal. Only the owner sets it. A session's own launch.<id>.terminal and teamrig open --terminal win over it. teamrig opens no session in such a host yet: it refuses an open this key sends there and says what opens it. What teamrig launch does not start, such as the window of teamrig ui, opens as open.terminal says. Unset, sessions do too.",
+          "description": "The outside terminal host the team's sessions open in, by its name in terminalHosts, in place of open.terminal. Only the owner sets it. A session's own launch.<id>.terminal and teamrig open --terminal win over it. A restore, and a refresh that needs a new pane, open none in such a host yet: they say so, and teamrig open reopens the session there. What teamrig launch does not start, such as the window of teamrig ui, opens as open.terminal says. Unset, sessions do too.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
         },

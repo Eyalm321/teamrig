@@ -213,17 +213,10 @@ describe('teamrig open', () => {
     const run = (config: JsonRecord, processes: FakeProcesses, ...extra: readonly string[]) =>
       new CliHarness(config).run(['open', 'alpha', ...extra], { probe: FOLDERS, processes, platform: 'win32' });
 
-    it('refuses to open a session there, and starts nothing elsewhere in its place', async () => {
-      const processes = tabs();
-      const result = await run(HOSTED, processes);
-      assert.equal(result.code, EXIT.refused);
-      assert.deepEqual(result.stdout, [`REFUSED app-alpha (session alpha) was not opened: open.terminalHost names term, and teamrig opens no session in an outside terminal host yet; ${HOW}`]);
-      assert.deepEqual([result.stderr, processes.started], [[], []]);
-    });
-
-    it('says so when the team pins no host of that name', async () => {
+    it('refuses the open when the team pins no host of that name, and starts nothing elsewhere in its place', async () => {
       const processes = tabs();
       const result = await run({ ...HOSTED, open: { terminalHost: 'gone' } }, processes);
+      assert.equal(result.code, EXIT.refused);
       assert.deepEqual(result.stdout, [`REFUSED app-alpha (session alpha) was not opened: open.terminalHost names gone, and terminalHosts pins no host of that name; ${HOW}`]);
       assert.deepEqual(processes.started, []);
     });

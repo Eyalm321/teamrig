@@ -32,10 +32,9 @@ function openHostText(name: string, pin: TerminalHostPin | undefined): string | 
 }
 
 /**
- * Why session `id`, shown as `shown`, does not open in the outside terminal host `named`, with what opens it now.
- * teamrig opens no session in such a host yet, so an open there is refused rather than quietly placed elsewhere.
+ * Why session `id`, shown as `shown`, does not open: the team pins no outside terminal host `named`. It is refused
+ * rather than quietly placed elsewhere, with what opens it now.
  */
-export function outsideHostRefusal(shown: string, id: string, named: string, hosts: Pins): string {
-  const why = hostPinOf(hosts, named) === undefined ? 'terminalHosts pins no host of that name' : 'teamrig opens no session in an outside terminal host yet';
-  return `${shown} was not opened: open.terminalHost names ${named}, and ${why}; teamrig open ${id} --terminal auto opens it in a terminal of this system, as launch.${id}.terminal does each time`;
+export function unpinnedHostRefusal(shown: string, id: string, named: string): string {
+  return `${shown} was not opened: open.terminalHost names ${named}, and terminalHosts pins no host of that name; teamrig open ${id} --terminal auto opens it in a terminal of this system, as launch.${id}.terminal does each time`;
 }

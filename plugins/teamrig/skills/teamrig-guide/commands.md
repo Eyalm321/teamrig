@@ -6152,9 +6152,9 @@ Flags:
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
-  `teamrig-<title>` (watch it with `tmux attach -t`). A team whose owner set [open.terminalHost] means its sessions for
-  an outside terminal host of `terminalHosts`: the flag, and a session's own `launch.<id>.terminal`, win over it.
-  teamrig opens no session in such a host yet, so without either the open is refused, and says so.
+  `teamrig-<title>` (watch it with `tmux attach -t`). A team whose owner set [open.terminalHost] opens its sessions in that
+  outside terminal host of `terminalHosts` (`OPENED ... in pane <id> of the terminal host <name>`): the flag, and a
+  session's own `launch.<id>.terminal`, win over it. An open sent to a name the owner pinned no host under is refused.
 - `--project <dir>`: the folder to open in; default the config's `launch.<id>.project`, else `team.project`, else
   the folder holding the team's `.teamrig.json`. A closed session whose last Claude Code session ran in another folder
   opens fresh in this one, since Claude Code resumes a transcript only in its own folder.
@@ -6177,7 +6177,14 @@ Claude Code's own. The entry's model `default` keeps one session on its AI CLI's
 more than one AI CLI needs.
 
 When no terminal can be opened (or `--terminal print`), it prints `MANUAL no terminal opened (<why>); open a
-new terminal and run this:` and the command, and exits 3. Show the user that command.
+new terminal and run this:` and the command, and exits 3. Show the user that command. An outside terminal host that
+says it opened nothing ends the same way.
+
+A host that was asked and gave no answer teamrig can use shows `UNANSWERED ...` and exits 1, with no command to run:
+its pane may be open there, and a second start would work beside it. Have the user look in the host first; if the
+session is not there, open it again after the time the line names. Until then every open of the session is refused, in
+any terminal, as it is while a pane that opened has not started yet, and while its record of host panes cannot be read.
+A later open replaces a pane whose session ended, as after a reboot, and says when that pane could not be closed.
 
 ### teamrig meet
 
