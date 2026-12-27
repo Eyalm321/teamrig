@@ -18,6 +18,7 @@ import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from '../
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { hiddenVariablesOf } from '../secret-env.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
 import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
@@ -99,7 +100,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         {
           git: runtime.mergeGit,
           steps: stoppableSteps(runtime.steps, stop),
-          hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), config.delivery.passEnv),
+          hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
           scanner: new SecretScanner(config.register.secretPatterns),
           files: runtime.files,
           memory: runtime.memory,

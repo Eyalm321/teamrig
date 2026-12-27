@@ -8,7 +8,7 @@ import type { ProcessInfo } from '../open/session-processes.ts';
 import { askFileOf } from '../mod/clear-hand.ts';
 import { ClearAsks, clearAskDir } from '../refresh/clear-asks.ts';
 import { RefreshStore } from '../refresh/store.ts';
-import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
@@ -131,6 +131,13 @@ describe('teamrig restart', () => {
     const env = { GH_TOKEN: 'not-a-real-credential', NPM_TOKEN: 'not-a-real-credential' };
     assert.equal((await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', env })).code, EXIT.ok);
     assert.deepEqual([processes.fed[0]?.env['GH_TOKEN'], processes.fed[0]?.env['NPM_TOKEN']], [undefined, 'not-a-real-credential']);
+  });
+
+  it('runs refresh.endCommand without the variables a pinned terminal host says hold its secret', async () => {
+    const { kit, processes } = await armed(true, { ...TEAM, ...HIDING_HOSTS, refresh: { autoRestart: true, endCommand: ['node', 'end.cjs'] } });
+    const env = { TERM_CHANNEL: 'not-a-real-secret', TERM: 'xterm' };
+    assert.equal((await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', env })).code, EXIT.ok);
+    assert.deepEqual([processes.fed[0]?.env['TERM_CHANNEL'], processes.fed[0]?.env['TERM']], [undefined, 'xterm']);
   });
 
   it("restarts the lead by default and cancels a member's restart, the default automatic restart being on for the lead only", async () => {
