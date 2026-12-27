@@ -2,7 +2,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { AUTHOR, TempRepo } from '../../tools/lib/temp-repo.ts';
-import { findGitInvocations, type ConfigValue } from '../push-guard/invocations.ts';
+import { findGitInvocations, GIT_BUILTINS, type ConfigValue } from '../push-guard/invocations.ts';
 import { parsePush, type PushCommand } from '../push-guard/push.ts';
 import { beforePushes, pushDestination, staysPrivate, type GitAnswer, type PushDestination, type PushPlace, type PushReads } from './push-destination.ts';
 
@@ -559,6 +559,95 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     for (const words of reading) {
       assert.deepEqual(await marked(`git ${words}`), [false, false], words);
     }
+  });
+
+  it("counts every command of git itself that is not known to move no ref, and knows each of them", async () => {
+    const still = [
+      ...['add', 'annotate', 'apply', 'archive', 'backfill', 'blame', 'bugreport', 'bundle', 'cat-file', 'check-attr', 'check-ignore', 'check-mailmap', 'check-ref-format'],
+      ...['checkout-index', 'cherry', 'clean', 'clone', 'column', 'commit-graph', 'commit-tree', 'config', 'count-objects', 'credential', 'describe', 'diagnose', 'diff'],
+      ...['diff-files', 'diff-index', 'diff-tree', 'fast-export', 'fetch-pack', 'fmt-merge-msg', 'for-each-ref', 'format-patch', 'fsck', 'gc', 'get-tar-commit-id', 'grep'],
+      ...['hash-object', 'imap-send', 'index-pack', 'interpret-trailers', 'log', 'ls-files', 'ls-remote', 'ls-tree', 'mailinfo', 'mailsplit', 'merge-base', 'merge-file'],
+      ...['merge-tree', 'mktag', 'mktree', 'multi-pack-index', 'mv', 'name-rev', 'pack-objects', 'pack-redundant', 'pack-refs', 'patch-id', 'prune', 'prune-packed'],
+      ...['range-diff', 'read-tree', 'repack', 'request-pull', 'rerere', 'restore', 'rev-list', 'rev-parse', 'rm', 'send-email', 'shortlog', 'show', 'show-branch'],
+      ...['show-index', 'show-ref', 'sparse-checkout', 'stage', 'status', 'stripspace', 'unpack-file', 'unpack-objects', 'update-index', 'update-server-info'],
+      ...['upload-archive', 'upload-pack', 'var', 'verify-commit', 'verify-pack', 'verify-tag', 'version', 'whatchanged', 'write-tree'],
+    ];
+    const counted = [
+      ...['am', 'bisect', 'checkout', 'cherry-pick', 'citool', 'commit', 'cvsexportcommit', 'cvsimport', 'cvsserver', 'daemon', 'difftool', 'fast-import', 'fetch'],
+      ...['filter-branch', 'for-each-repo', 'gitk', 'gui', 'help', 'hook', 'http-backend', 'http-fetch', 'init', 'instaweb', 'maintenance', 'merge', 'merge-index'],
+      ...['mergetool', 'p4', 'pull', 'quiltimport', 'rebase', 'receive-pack', 'replace', 'replay', 'reset', 'revert', 'scalar', 'subtree', 'svn', 'switch'],
+      ...['symbolic-ref', 'update-ref'],
+    ];
+    const byWords = ['branch', 'notes', 'reflog', 'refs', 'remote', 'stash', 'submodule', 'tag', 'worktree'];
+    const pushes = ['push', 'send-pack', 'http-push'];
+    assert.deepEqual([...still, ...counted, ...byWords, ...pushes].sort(), [...GIT_BUILTINS].sort());
+    for (const [names, moves] of [[still, false], [counted, true]] as const) {
+      for (const name of names) {
+        const found = await destinations(`git ${name}; git push origin x`);
+        assert.equal(found.at(-1)?.textUnread, moves, name);
+      }
+    }
+  });
+
+  it('counts an action of a git command that may move a ref, not one that shows', async () => {
+    const unread = async (words: string): Promise<boolean | undefined> => (await destinations(`git ${words}; git push origin x`)).at(-1)?.textUnread;
+    for (const words of [
+      ...['submodule foreach "git commit -m x"', 'submodule update --init', 'submodule --quiet add ../lib', 'submodule $X', 'reflog expire --updateref --all', 'reflog delete x@{0}'],
+      ...['reflog drop x', 'reflog $X', 'refs migrate --ref-format=reftable', 'refs $X'],
+    ]) {
+      assert.equal(await unread(words), true, words);
+    }
+    for (const words of ['submodule', 'submodule --quiet status', 'submodule summary', 'submodule init', 'reflog', 'reflog -n 5', 'reflog show main', 'reflog HEAD', 'reflog exists x', 'refs verify', 'refs list']) {
+      assert.equal(await unread(words), false, words);
+    }
+  });
+
+  describe('an earlier push to a code host moves remote-tracking refs', () => {
+    const remotes = { origin: `${REMOTE}\n`, first: `${REMOTE}\n`, second: 'https://github.com/acme/site.git\n' };
+    const unread = async (later: string, rules = '', earlier = 'git push first HEAD:x'): Promise<boolean | undefined> => {
+      const found = await destinations(`${earlier} && ${later}`, fake(remotes, rules).reads);
+      assert.equal(found[0]?.textUnread, false, 'the first push');
+      return found.at(-1)?.textUnread;
+    };
+
+    it('marks the text of a later push that may send one', async () => {
+      for (const refspecs of [
+        ...['first/x:refs/heads/x', '+first/x:refs/heads/x', 'refs/remotes/first/x:refs/heads/x', 'remotes/first/x:refs/heads/x', 'first/x~1:refs/heads/x', 'y first/x:refs/heads/x'],
+        ...['first:refs/heads/x', 'feat/x', "'refs/remotes/first/*:refs/heads/*'", "'refs/*:refs/*'", "'@{u}:refs/heads/x'", "'main@{push}:refs/heads/x'", '"$B:refs/heads/x"', '--mirror', '--$X x'],
+      ]) {
+        assert.equal(await unread(`git push second ${refspecs}`), true, refspecs);
+      }
+      assert.equal(await unread('git send-pack https://github.com/acme/site.git first/x:refs/heads/x'), true);
+      assert.equal(await unread('git push second first/x:refs/heads/x', '', 'git push first -d x'), true);
+    });
+
+    it('leaves the text of one that sends the commit checked out, an id, a plain branch or tags', async () => {
+      for (const refspecs of [
+        ...['', 'HEAD', 'HEAD:x', '@:x', 'HEAD~1:refs/heads/x', 'x', 'x:feat/y', 'refs/heads/feat/x', 'heads/feat/x', `${'a'.repeat(40)}:refs/heads/x`, "'x@{1}:refs/heads/x'"],
+        ...['tag v/1', '--tags', '--all', ':feat/x', '-d feat/x', ':', "'refs/heads/*:refs/heads/*'", "'refs/tags/*'", "x '^feat/x'", '--dry-run first/x'],
+      ]) {
+        assert.equal(await unread(`git push second ${refspecs}`), false, refspecs);
+      }
+      assert.equal(await unread('git push second first/x', '', 'git push --dry-run first HEAD:x'), false);
+      assert.equal((await destinations('git push second first/x; git push first x', fake(remotes).reads))[0]?.textUnread, false);
+    });
+
+    it('knows the remote of an earlier push that names it by an option, or not at all', async () => {
+      assert.equal(await unread('git push second origin:refs/heads/x', '', 'git push'), true);
+      assert.equal(await unread('git push second first:refs/heads/x', '', 'git push --repo=first'), true);
+      assert.equal(await unread('git push second first:refs/heads/x', '', 'git push'), false);
+      assert.equal(await unread('git push second :old', '', 'git push'), false);
+    });
+
+    it("goes by the remote's own config for a push that names no ref", async () => {
+      for (const rules of ['remote.second.push\nrefs/remotes/first/*:refs/heads/*\0', 'remote.second.push\nx\0remote.second.push\nfirst/x:x\0', 'remote.second.mirror\ntrue\0', 'remote.second.mirror\0']) {
+        assert.equal(await unread('git push second', rules), true, rules);
+        assert.equal(await unread('git push second x', rules), false, rules);
+      }
+      for (const rules of ['remote.second.push\nrefs/heads/*:refs/heads/*\0', 'remote.other.push\nfirst/x:x\0', 'remote.other.mirror\ntrue\0', 'remote.second.mirror\nfalse\0']) {
+        assert.equal(await unread('git push second', rules), false, rules);
+      }
+    });
   });
 });
 

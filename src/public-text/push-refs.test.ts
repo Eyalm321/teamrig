@@ -359,6 +359,12 @@ describe('pushRefs: what it cannot read, and what it asks', () => {
     }
   });
 
+  it('reads no push of a remote-tracking ref after one to a code host, but one of a branch', async () => {
+    const { reads } = fake('', (args) => (args[0] === 'remote' ? { status: 0, stdout: 'https://github.com/acme/web.git\n' } : undefined));
+    assert.match(why(await read('git push first HEAD:x; git push second first/x:refs/heads/x', reads)), /^an earlier command or a setting on the line/);
+    assert.equal((await read('git push first HEAD:x; git push second main', reads)).kind, 'refs');
+  });
+
   it('reads the config and the refs in one call each', async () => {
     const { reads, asked } = fake();
     assert.deepEqual(await read('git push origin main', reads), { kind: 'refs', refs: [{ dst: 'refs/heads/main', id: ID, only: undefined }], submodules: false });

@@ -8,6 +8,7 @@ import type { PushCommand, RepoState } from '../push-guard/push.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { mayChangeGitConfig, mayWriteGitFolder } from './config-change.ts';
 import { onlyShowsConfig } from './config-reads.ts';
+import { configSendsTracking, sendsTracking } from './tracking-refs.ts';
 
 /**
  * Where a push goes, for the public-text check (#3599 slice 2a): every address git would send it to, as a place the
@@ -31,8 +32,8 @@ export interface PushDestination {
   /** Every place the push goes, at least one. */
   readonly places: readonly PushPlace[];
   /**
-   * True when what the line does before the push, an earlier push into a folder included, may make commits or move
-   * refs, so what the push sends cannot be read yet.
+   * True when what the line does before the push, an earlier push included, may make commits or move refs it sends, so
+   * what the push sends cannot be read yet.
    */
   readonly textUnread: boolean;
 }
@@ -156,19 +157,38 @@ function changesBranch(run: ProgramRun): boolean {
   return BRANCH_MOVES.has(name) || runsCommand(run, 'git stash branch') || rest.some(sets);
 }
 
-/** Git commands that may make an object or move a ref, whatever their words. */
-const REF_MOVES: ReadonlySet<string> = new Set([
-  ...['commit', 'merge', 'am', 'cherry-pick', 'revert', 'reset', 'pull', 'fetch', 'update-ref', 'subtree', 'filter-branch', 'replace'],
-  ...['fast-import', 'citool', 'gui', 'svn', 'p4', 'quiltimport'],
-  ...BRANCH_MOVES,
+/**
+ * Git's own commands known to move no ref of the clone, whatever their words; every other one counts, one git adds later
+ * too, but for those {@link changesRefs} reads the words of. A command that is there to run another program, or to set the
+ * refs another repository sends, is not known to: `bisect`, `difftool`, `help` with its manual viewer, `receive-pack`.
+ */
+const STILL_COMMANDS: ReadonlySet<string> = new Set([
+  // They read, or print.
+  ...['annotate', 'archive', 'blame', 'bugreport', 'cat-file', 'check-attr', 'check-ignore', 'check-mailmap', 'check-ref-format', 'cherry', 'column'],
+  ...['count-objects', 'describe', 'diagnose', 'diff', 'diff-files', 'diff-index', 'diff-tree', 'fast-export', 'fmt-merge-msg', 'for-each-ref', 'format-patch'],
+  ...['fsck', 'get-tar-commit-id', 'grep', 'interpret-trailers', 'log', 'ls-files', 'ls-remote', 'ls-tree', 'mailinfo', 'mailsplit', 'merge-base', 'name-rev'],
+  ...['patch-id', 'range-diff', 'request-pull', 'rev-list', 'rev-parse', 'shortlog', 'show', 'show-branch', 'show-index', 'show-ref', 'status', 'stripspace'],
+  ...['var', 'verify-commit', 'verify-pack', 'verify-tag', 'version', 'whatchanged'],
+  // They change files, the index or the config.
+  ...['add', 'apply', 'checkout-index', 'clean', 'config', 'credential', 'merge-file', 'mv', 'read-tree', 'rerere', 'restore', 'rm', 'sparse-checkout', 'stage'],
+  ...['unpack-file', 'update-index'],
+  // They write or tidy objects, and lists of the refs as they are.
+  ...['backfill', 'bundle', 'commit-graph', 'commit-tree', 'fetch-pack', 'gc', 'hash-object', 'index-pack', 'merge-tree', 'mktag', 'mktree', 'multi-pack-index'],
+  ...['pack-objects', 'pack-redundant', 'pack-refs', 'prune', 'prune-packed', 'repack', 'unpack-objects', 'update-server-info', 'write-tree'],
+  // They make another repository, or send to one.
+  ...['clone', 'imap-send', 'send-email', 'upload-archive', 'upload-pack'],
+  // beforePushes weighs these by where they go.
+  ...PUSH_COMMANDS,
 ]);
 /** The options with which `git branch` and `git tag` list, whatever names follow. */
 const LIST_OPTION = /^(?:-l|--(?:list|show-current|(?:no-)?(?:contains|merged)|points-at))(?:=|$)/;
 /** The options that go with a listing, or list by themselves when no name follows. */
 const LISTING_OPTION = /^(?:-[arv]+|-n\d*|--(?:all|remotes|verbose|(?:no-)?(?:column|color)|format|sort|ignore-case)(?:=.*)?)$/;
 
-/** The actions of `git worktree` and `git remote` that make no commit and move no ref. */
+/** The actions of git commands that make no commit and move no ref, for the commands whose first word that is no option is one. */
 const STILL_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['refs', new Set(['list', 'exists', 'verify'])],
+  ['submodule', new Set(['status', 'summary', 'init', 'deinit', 'sync', 'set-url', 'set-branch'])],
   ['worktree', new Set(['list', 'lock', 'unlock', 'move', 'remove', 'prune', 'repair'])],
   ['remote', new Set(['show', 'get-url', 'set-url', 'set-branches'])],
 ]);
@@ -195,11 +215,16 @@ function changesRefs(run: ProgramRun): boolean {
     const [action] = rest;
     return action === undefined ? name === 'stash' : !['list', 'show', 'get-ref'].includes(action.text);
   }
+  if (name === 'reflog') {
+    // With an option first, or no word, it shows.
+    const [action] = rest;
+    return action !== undefined && (action.dynamic || !/^(?:-.*|show|list|exists|HEAD)$/.test(action.text));
+  }
   if (name === 'branch' || name === 'tag') {
     const lists = rest.some((word) => LIST_OPTION.test(word.text));
     return !rest.every((word) => !word.dynamic && (word.text.startsWith('-') ? LIST_OPTION.test(word.text) || LISTING_OPTION.test(word.text) : lists));
   }
-  return REF_MOVES.has(name);
+  return !STILL_COMMANDS.has(name);
 }
 
 /** `before` with what `runs` add to it. */
@@ -247,19 +272,48 @@ export function beforePushes(command: string, context: ProgramsContext, pushes: 
 }
 
 /**
- * True when what comes before a push may make commits or move refs of the clone. An earlier push counts when its place
- * is a folder on this host, or is not known.
+ * True when what comes before `later` may make commits or move refs of the clone that it sends. An earlier push counts
+ * when its place is a folder on this host, or is not known; one to a code host moves the clone's remote-tracking refs
+ * alone, so it counts when `later` may send such a ref.
  */
-export async function refsMayMove({ commits, earlier }: BeforePush, reads: PushReads): Promise<boolean> {
+export async function refsMayMove(later: PushCommand, before: BeforePush, reads: PushReads): Promise<boolean> {
+  const { commits, earlier } = before;
   if (commits || earlier.length > EARLIER_READ) {
     return true;
   }
-  for (const { push, before } of earlier) {
-    if ((await placesOf(push, before, reads)).some(({ kind }) => kind === 'local' || kind === 'unplaced')) {
+  const remotes = new Set<string>();
+  for (const { push, before: ahead } of earlier) {
+    const remote = push.dir === undefined ? undefined : remoteOf(push, push.dir, ahead, reads.repo);
+    if (remote?.kind !== 'remote' || (await placesOf(push, ahead, reads)).some(({ kind }) => kind === 'local' || kind === 'unplaced')) {
       return true;
     }
+    remotes.add(remote.name);
   }
-  return false;
+  return earlier.length > 0 && (await maySendTracking(later, remotes, before, reads));
+}
+
+/** The keys that name the refs of a push whose line names none. */
+const SENT_KEYS = String.raw`^remote\..*\.(push|mirror)$`;
+
+/**
+ * True when `later` may send a remote-tracking ref, by its words or by its remote's config; what git cannot tell counts.
+ * `remotes` are those the earlier pushes go to.
+ */
+async function maySendTracking(later: PushCommand, remotes: ReadonlySet<string>, before: BeforePush, reads: PushReads): Promise<boolean> {
+  const said = sendsTracking(later, remotes);
+  if (said !== 'by config') {
+    return said;
+  }
+  if (later.dir === undefined || !onLocalDrive(later.dir, reads.platform ?? process.platform)) {
+    return true;
+  }
+  const remote = remoteOf(later, later.dir, before, reads.repo);
+  if (remote.kind === 'unplaced') {
+    return true;
+  }
+  const { status, stdout } = await reads.git(later.dir, ['config', '-z', '--get-regexp', SENT_KEYS]);
+  // git exits 1 when no key matches.
+  return (status !== 0 && status !== 1) || configSendsTracking(entriesOf(stdout), remote.name, remotes);
 }
 
 /** Every place `push` goes, with `before` what the line does ahead of it. */
@@ -267,7 +321,7 @@ export async function pushDestination(push: PushCommand, before: BeforePush, rea
   const places = await placesOf(push, before, reads);
   const { recurseSubmodules } = push.sends;
   const alone = recurseSubmodules === undefined || (!recurseSubmodules.dynamic && ['no', 'check'].includes(recurseSubmodules.text));
-  return { places: alone ? places : [...places, SUBMODULES], textUnread: await refsMayMove(before, reads) };
+  return { places: alone ? places : [...places, SUBMODULES], textUnread: await refsMayMove(push, before, reads) };
 }
 
 /**
