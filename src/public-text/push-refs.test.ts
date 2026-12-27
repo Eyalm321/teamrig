@@ -353,8 +353,8 @@ describe('pushRefs: what it cannot read, and what it asks', () => {
     assert.equal((await read('cd //server/share/app && git push origin main', { ...fake().reads, platform: 'win32' })).kind, 'unreadable');
   });
 
-  it('reads no push after one into a folder, nor one that runs as another user', async () => {
-    for (const line of ['git push . main:release; git push origin main', 'sudo git push origin main']) {
+  it('reads no push after one into a folder, nor one that runs with another git config', async () => {
+    for (const line of ['git push . main:release; git push origin main', 'sudo git push origin main', 'wsl git push origin main']) {
       assert.match(why(await read(line)), /^an earlier command or a setting on the line/, line);
     }
   });

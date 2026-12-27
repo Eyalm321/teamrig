@@ -37,8 +37,8 @@ interface Surroundings {
   readonly runnerArgs: readonly ShellWord[] | undefined;
   /** True when a PowerShell assignment takes its output, as in `$x = Get-Content f`, so it never reaches the screen. */
   readonly captured: boolean;
-  /** True when `sudo`, `doas`, `su` or `runuser` starts it, so it runs with another user's home and settings. */
-  readonly otherUser: boolean;
+  /** True when it runs as another user (`sudo`, `su`) or on another system or root (`wsl`, `chroot`), whose git config git then reads. */
+  readonly otherConfig: boolean;
   /** True when a launcher may run it more than once (`xargs`, `entr`, `find -exec`), or return before it ends (`setsid`, cmd's `start`). */
   readonly loose?: boolean;
 }
@@ -135,6 +135,10 @@ interface WrapperSpec {
   readonly loose?: boolean;
   /** Options with which alone it does, such as `sudo -b`. */
   readonly loosens?: readonly string[];
+  /** Options that start it as another user or on another system, such as `setpriv --reuid`; see {@link Surroundings.otherConfig}. */
+  readonly otherConfig?: readonly string[];
+  /** Options without which it does so as well, such as `systemd-run --user`. */
+  readonly ownConfig?: readonly string[];
 }
 
 /** PowerShell: an assignment target in the env drive, `$env:NAME` or `${env:NAME}`, naming the variable. */
@@ -197,8 +201,18 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
   ['nsenter', {}],
   ['chroot', { leading: 1 }],
   ['unshare', { chdir: ['-w', '--wd'] }],
-  ['setpriv', {}],
-  ['systemd-run', { chdir: ['--working-directory'], sameDir: ['--same-dir', '-d'], loose: true }],
+  // `--reset-env` sets the home folder anew, by the user's record.
+  ['setpriv', { otherConfig: ['--reuid', '--ruid', '--euid', '--reset-env'] }],
+  [
+    'systemd-run',
+    {
+      chdir: ['--working-directory'],
+      sameDir: ['--same-dir', '-d'],
+      loose: true,
+      otherConfig: ['--uid', '--system', '--host', '-H', '--machine', '-M', '--capsule', '-C', '--root-directory'],
+      ownConfig: ['--user'],
+    },
+  ],
   ['runuser', {}],
   ['flock', { leading: 1 }],
   ['strace', {}],
@@ -224,8 +238,8 @@ const POWERSHELLS: ReadonlySet<string> = new Set(['pwsh', 'powershell', 'pwsh-pr
 /** Bash options that take the next word as their value. */
 const POSIX_SHELL_VALUED: ReadonlySet<string> = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']);
 
-/** Programs that run a command as another user. */
-const USER_CHANGERS: ReadonlySet<string> = new Set(['sudo', 'doas', 'su', 'runuser']);
+/** Programs that run a command as another user, or on another system or root, whatever their options. */
+const CONFIG_CHANGERS: ReadonlySet<string> = new Set(['sudo', 'doas', 'su', 'runuser', 'wsl', 'chroot', 'nsenter']);
 /** Bash's keywords before a command that starts as if they were not there. */
 export const BASH_SKIPPED: ReadonlySet<string> = new Set(['!', '{', '}', 'then', 'else', 'elif', 'do', 'if', 'while', 'until', 'coproc']);
 /** Keywords whose words are data, not a program: `for x in a b`, `case $x in`, or a block's end. */
@@ -440,8 +454,8 @@ class LaunchReader {
   private runnerArgs: readonly ShellWord[] | undefined;
   /** True once a PowerShell assignment is read: its right side's output goes into a variable. */
   private captured = false;
-  /** True once a program that changes the user is read. */
-  private otherUser = false;
+  /** True once a launcher that brings another git config is read. */
+  private otherConfig = false;
   /** True once a launcher is read that may run its program more than once, or return before it ends. */
   private loose = false;
   /** The script files read so far that the shell runs in its own process; see {@link SHELL_SCRIPTS}. */
@@ -551,7 +565,7 @@ class LaunchReader {
   }
 
   private named(name: string, args: readonly ShellWord[], head: ShellWord): Step {
-    this.otherUser ||= USER_CHANGERS.has(name);
+    this.otherConfig ||= CONFIG_CHANGERS.has(name);
     this.noteScript(head);
     // A `-c` command line, `find -exec`, and `trap`'s handler.
     const commanded = this.dialect === 'bash' && COMMAND_OPTION_PROGRAMS.has(name) ? this.commandOption(name, args) : undefined;
@@ -603,7 +617,7 @@ class LaunchReader {
     if (name === 'teamrig') {
       return this.teamrig(args, head);
     }
-    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
+    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
   }
 
   /**
@@ -734,11 +748,11 @@ class LaunchReader {
   }
 
   private script(script: ShellWord, dialect: ShellDialect, sameShell: boolean, from: readonly ShellWord[]): ScriptLaunch {
-    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
+    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
   }
 
   private file(file: ShellWord, dialect: ShellDialect, command: readonly ShellWord[]): FileLaunch {
-    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser };
+    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig };
   }
 
   /**
@@ -764,6 +778,7 @@ class LaunchReader {
     let leading = spec.leading ?? 0;
     // A wrapper that starts the program in a folder of its own keeps the caller's only by an option that says so.
     let ownDir = spec.sameDir !== undefined;
+    let otherConfig = spec.ownConfig !== undefined;
     // A word only known when it runs may be the option that makes it run, so it counts as one.
     let running = spec.runs === undefined;
     let index = 0;
@@ -835,6 +850,8 @@ class LaunchReader {
       if (option !== undefined && has(spec.inspect, option)) {
         return NOTHING;
       }
+      this.otherConfig ||= option !== undefined && has(spec.otherConfig, option);
+      otherConfig &&= option === undefined || !has(spec.ownConfig, option);
       if (option !== undefined && value !== undefined && has(spec.chdir, option)) {
         this.chdirs.push(value);
         ownDir = false;
@@ -863,6 +880,7 @@ class LaunchReader {
     if (!running) {
       return NOTHING;
     }
+    this.otherConfig ||= otherConfig;
     if (ownDir) {
       this.chdirs.push(UNKNOWN_DIR);
     }
@@ -978,6 +996,7 @@ class LaunchReader {
       const word = args[index] ?? staticWord('');
       const parameter = word.dynamic ? undefined : startProcessParameter(word.text);
       waits ||= parameter === 'wait';
+      this.otherConfig ||= changesAccount(word.text, args[index + 1]);
       if (parameter === undefined) {
         if (!listing && program === undefined) {
           program = word;
@@ -1057,7 +1076,7 @@ class LaunchReader {
       return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
     }
     if (!wraps) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
     }
     const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
     if (shell === undefined) {
@@ -1076,7 +1095,7 @@ class LaunchReader {
       }
     }
     if (end === -1) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherUser: this.otherUser, loose: this.loose };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
     }
     const words = args.slice(end + 1);
     const [only] = words;
@@ -1185,6 +1204,15 @@ function startProcessParameter(text: string): string | undefined {
   const option = (match[1] ?? '').toLowerCase();
   const found = [...START_PROCESS_PARAMETERS].filter(([name, aliases]) => name === option || aliases.includes(option) || (option.length >= 3 && name.startsWith(option)));
   return found.length === 1 ? found[0]?.[0] : undefined;
+}
+
+/** True when a word of `Start-Process` has it start the program as another user: `-Credential`, or `-Verb` with `RunAs` or one not known. */
+function changesAccount(text: string, next: ShellWord | undefined): boolean {
+  // A colon joins a parameter to its value, as in `-Verb:RunAs`.
+  const [, name = '', joined] = /^(-[A-Za-z]+)(?::(.+))?$/.exec(text) ?? [];
+  const parameter = startProcessParameter(name);
+  const verb = joined ?? (next?.dynamic === true ? '$' : next?.text);
+  return parameter === 'credential' || (parameter === 'verb' && verb !== undefined && /^(?:runas|\$)/i.test(verb));
 }
 
 /**

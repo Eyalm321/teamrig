@@ -413,11 +413,16 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     }
   });
 
-  it('is not placed when it runs as another user', async () => {
+  it("is not placed when another user's or another system's git config says where it goes", async () => {
     for (const line of ['sudo git push origin x', 'sudo -u bob git push origin x', 'doas git push origin x', "su bob -c 'git push origin x'", 'runuser -u bob git push origin x', "sudo bash -c 'git push origin x'"]) {
-      assert.match((await placed(line)).join(), /^\? it runs as another user/, line);
+      assert.match((await placed(line)).join(), /^\? another user's or another system's git config/, line);
     }
-    assert.deepEqual(await placed('sudo apt update; git push origin x'), ['acme/web']);
+    for (const launcher of ['wsl', 'wsl -d Debian', 'chroot /srv/root', 'nsenter -t 1 -m', 'setpriv --reuid=1000', 'systemd-run --same-dir', 'systemd-run --user --same-dir --uid=1000']) {
+      assert.match((await placed(`${launcher} git push origin x`)).join(), /^\? another user's or another system's git config/, launcher);
+    }
+    for (const line of ['sudo apt update; git push origin x', 'wsl ls; git push origin x', 'setpriv --nnp git push origin x', 'systemd-run --user --same-dir git push origin x']) {
+      assert.deepEqual(await placed(line), ['acme/web'], line);
+    }
   });
 
   it('marks the text of a push after one that may go into a folder', async () => {
@@ -516,7 +521,7 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
       const found = await Promise.all(launchers.map(async (launcher) => [launcher, ...(await placed(`${launcher} git push origin a; ${after}`))]));
       assert.deepEqual(found, launchers.map((launcher) => [launcher, place]));
     };
-    const again = ['x | xargs -I{}', 'x | entr', 'setsid', 'systemd-run --same-dir', 'teamrig queue --what x --detach --', 'npm exec --workspaces --', 'pnpm -r exec'];
+    const again = ['x | xargs -I{}', 'x | entr', 'setsid', 'systemd-run --user --same-dir', 'teamrig queue --what x --detach --', 'npm exec --workspaces --', 'pnpm -r exec'];
     await expectPlaced(['nohup', 'timeout 60', 'env X=1', 'time', 'teamrig queue --what x --', 'npm exec --', 'pnpm exec'], change, 'acme/web');
     await expectPlaced(again, 'echo done', 'acme/web');
     await expectPlaced(again, change, MAY_MOVE);
