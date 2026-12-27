@@ -83,6 +83,7 @@ import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
 import { teamOwnerFirst } from './issue-clock.ts';
 import { promptHoldWarnings } from '../prompt-hold-page.ts';
+import { restartHeldFlags } from '../restart-held-check.ts';
 import { restartStalledWarnings } from '../restart-stalled-check.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { resetExpiryWarnings } from '../reset-expiry-check.ts';
@@ -1441,6 +1442,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) and the chat config's gaps (CHAT-UNROUTED, CHAT-UNKNOWN,
  * CHAT-UNGATED, src/cli/chat-check.ts) are the unowned
  * warnings, which go to the lead (src/cli/unowned.ts, T951).
+ * A session whose helpers hold its refresh past the cap (RESTART-HELD, src/cli/restart-held-check.ts) is a flag on
+ * that session: its restart tells its leader itself.
  */
 export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promise<CheckReport> {
   const now = new Date(runtime.clock.now());
@@ -1551,12 +1554,13 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   // A tab the system would not describe may still run: the warning stays, since leaving it out hides a stalled tab.
   const sessionRuns = async (pid: number): Promise<boolean> => (await hostSessionRunOf(runtime, pid)) !== 'other';
   const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
+  const held = await restartHeldFlags(runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
   const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
-  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: cover.unowned, covered: cover.covered, lead, decisions };
+  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 
 /**
