@@ -44,7 +44,10 @@ export interface RecallHit {
   /** The file to open, with forward slashes on every OS; for a task, which has none, its id. */
   readonly path: string;
   readonly source: RecallSourceName;
-  /** Whether it holds text the team did not write: a quoted line, or anything of a task a tracker import wrote. */
+  /**
+   * Whether it holds text the team did not write: a quoted line, or anything of a task a tracker import wrote. A skill
+   * installed from elsewhere is not marked, so false does not say the team wrote it.
+   */
   readonly outside: boolean;
   /** Higher is a better match. Scores compare within one index, not between two. */
   readonly score: number;

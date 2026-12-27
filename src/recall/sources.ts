@@ -31,11 +31,13 @@ export interface SourceDeps {
 
 /**
  * A quoted line, which is how a text marks words it did not write: `>` first on the line, or after a list mark or a
- * label (`Evidence: > ...`). Marking too much is the safe side.
+ * label (`Evidence: > ...`). Marking too much is the safe side. `^` matches after U+2028 and U+2029 too, so neither is
+ * a space here: a long run of them would else be read again from each one on.
  */
-const QUOTED_LINE = /^[^\S\r\n]*(?:(?:[-*+]|\d+[.)]|[A-Z][\w ]{0,30}:)[^\S\r\n]+)*>/m;
+export const QUOTED_LINE = /^[^\S\r\n\u2028\u2029]*(?:(?:[-*+]|\d+[.)]|[A-Z][\w ]{0,30}:)[^\S\r\n\u2028\u2029]+)*>/m;
 
 const CHANGED = 'it changed while it was read';
+const NOT_PLAIN = 'it is a link, or no plain file';
 const NO_RECORD = 'it does not read as a case record';
 
 /** Why a file the system would not give is skipped. */
@@ -128,7 +130,10 @@ async function readMemory({ files, hosts, userHome, project }: SourceDeps): Prom
   return readNamed(files, 'memory', found, (path) => [{ path, why: CHANGED }]);
 }
 
-/** The skills of the team's folder and of the project's folder of each AI CLI; a folder without a skill file is none. */
+/**
+ * The skills of the team's folder and of the project's folder of each AI CLI; a folder without a skill file is none. A
+ * skill's folder may be a link, as an installed skill's often is; a skill file that is one is skipped, with why.
+ */
 async function readSkills({ files, hosts, paths, project }: SourceDeps): Promise<SourceRead> {
   const folders = new Set([undefined, ...hosts].flatMap((host) => skillFolders(host, paths.skills, project)));
   const found: NamedFile[] = [];
@@ -145,14 +150,19 @@ interface NamedFile {
 }
 
 /**
- * Each file as a document. One that cannot be read is skipped with why, so it never stops a build; `missing` says what
- * a file that is not there leaves: a skip, or nothing at all, and then it is not counted as read either.
+ * Each file as a document. One that is a link, which may lead anywhere, or cannot be read is skipped with why, so it
+ * never stops a build; `missing` says what a file that is not there leaves: a skip, or nothing at all, and then it is
+ * not counted as read either.
  */
 async function readNamed(files: Files, source: RecallSourceName, named: readonly NamedFile[], missing: (path: string) => readonly SkippedDocument[]): Promise<SourceRead> {
   const documents: RecallDocument[] = [];
   const skipped: SkippedDocument[] = [];
   for (const { name, path } of named) {
     try {
+      if (!(await files.isPlainFile(path)) && (await files.realPath(path)) !== undefined) {
+        skipped.push({ path, why: NOT_PLAIN });
+        continue;
+      }
       const text = await files.read(path);
       if (text === undefined) {
         skipped.push(...missing(path));
