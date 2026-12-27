@@ -4720,8 +4720,11 @@ started, after checking that its id still holds the same process: that session's
 Windows, the same start (an id the system gave to another program, or to a reopened tab of that session, is left
 alone and shown `GONE`). ORPHANED means the starter ended, not that a window closed: a launcher run through a
 starter that exits while its window stays (a script or shortcut) is marked too, so read the starter on each line
-before `--yes`. Its own tab's launcher is never offered. It changes this machine, not a team, so it
-takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
+before `--yes`. Its own tab's launcher is never offered. A session with a pane, or an open whose end is not known, in
+an outside terminal host (`terminalHosts`) is not ORPHANED for an ended starter: its line says `HOSTED` and names the
+host, and `--yes` leaves it running. It is left running too, as `KEPT` with the reason, when its team's record of host
+panes cannot be read. A launcher that names no team goes by the records of every team. The command changes this
+machine, not a team, so it takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
 failed.
 
 Flags:
