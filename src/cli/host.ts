@@ -384,6 +384,31 @@ export function hookCallVariablesOf(runtime: Pick<CliRuntime, 'host' | 'shippedH
   return [...new Set(named)];
 }
 
+/**
+ * The variables a host sets or teamrig reads of it, each name once: every shipped and the running host's marks and
+ * identity, every group of its child environment but its login, the variables that override its models and its title
+ * switch. A terminal host never has one left out of the team's commands teamrig starts (src/core/secret-env.ts),
+ * whichever host the run works in. A login is a credential, which such a command gets none of anyway.
+ */
+export function reliedVariablesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): readonly string[] {
+  const seen = { env: runtime.env, platform: runtime.platform };
+  const named = sourcesOf(runtime).flatMap((source) => {
+    const { launcher, models, hooks } = source(seen);
+    return [
+      ...(isUnsupported(launcher) ? [] : reliedChildEnv(launcher.childEnv)),
+      ...(isUnsupported(models) ? [] : models.routingOverrides.map(({ variable }) => variable)),
+      ...(isUnsupported(hooks) || hooks.titleSwitch === undefined ? [] : [hooks.titleSwitch.variable]),
+    ];
+  });
+  const { marks, identity } = sessionVariablesOf(runtime);
+  return [...new Set([...marks, ...identity, ...named])];
+}
+
+/** Every group of a host's child environment but its login. */
+function reliedChildEnv({ session, parked, toolOutput = [], folders = [], modes = [], reads = [] }: ChildEnvironment): readonly string[] {
+  return [...session, ...parked, ...toolOutput, ...folders, ...modes, ...reads];
+}
+
 /** What a tab or split opens with: this run's own, and the host variables the new tab must not inherit of it (T7479). */
 export function tabOpenerOf(runtime: CliRuntime): TabOpenerDeps {
   return { ...runtime, hostVariables: childEnvOf(runtime) };
