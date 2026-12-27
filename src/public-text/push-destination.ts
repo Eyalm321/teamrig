@@ -48,8 +48,8 @@ interface PlaceDoubts {
    * write to a file of the git folder.
    */
   readonly commits: boolean;
-  /** True when the push runs as another user, by whose config and remotes git then goes. */
-  readonly otherUser: boolean;
+  /** True when the push runs as another user or on another system, by whose config and remotes git then goes. */
+  readonly otherConfig: boolean;
 }
 
 /** What the line does before one of its pushes that bears on where that push goes, or on what it sends. */
@@ -208,7 +208,7 @@ function and(before: PlaceDoubts, runs: LineRuns): PlaceDoubts {
     placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs),
     branch: before.branch || runs.programs.some(changesBranch),
     commits: before.commits || mayWriteGitFolder(runs) || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
-    otherUser: before.otherUser || runs.programs.some((run) => run.otherUser),
+    otherConfig: before.otherConfig || runs.programs.some((run) => run.otherConfig),
   };
 }
 
@@ -224,7 +224,7 @@ const EARLIER_READ = 4;
 export function beforePushes(command: string, context: ProgramsContext, pushes: readonly PushCommand[]): readonly BeforePush[] {
   const parts = runsCutBefore(command, context, isPush);
   const each: PlaceDoubts[] = [];
-  let before: PlaceDoubts = { placing: false, branch: false, commits: false, otherUser: false };
+  let before: PlaceDoubts = { placing: false, branch: false, commits: false, otherConfig: false };
   for (const part of parts) {
     before = and(before, part);
     each.push(before);
@@ -236,7 +236,7 @@ export function beforePushes(command: string, context: ProgramsContext, pushes: 
     const run = counted ? parts[index + 1]?.programs[0] : undefined;
     const late = run === undefined || run.late;
     const doubts = late ? all : (each[index] ?? all);
-    return { push, index, late, before: { ...doubts, otherUser: run === undefined ? all.otherUser : run.otherUser } };
+    return { push, index, late, before: { ...doubts, otherConfig: run === undefined ? all.otherConfig : run.otherConfig } };
   });
   // One more than is counted, as a late push leaves itself out.
   const senders = read.filter(({ push }) => !push.dryRun && !push.help).slice(0, EARLIER_READ + 2);
@@ -282,8 +282,8 @@ async function placesOf(push: PushCommand, before: PlaceDoubts, reads: PushReads
   if (before.placing) {
     return [unplaced('an earlier command on the line may change where git pushes')];
   }
-  if (before.otherUser) {
-    return [unplaced('it runs as another user, whose git config says where it goes')];
+  if (before.otherConfig) {
+    return [unplaced("another user's or another system's git config says where it goes")];
   }
   if (push.configOverride) {
     return [unplaced('the line sets git config for the push')];

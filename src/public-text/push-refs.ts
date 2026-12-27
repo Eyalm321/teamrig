@@ -91,7 +91,7 @@ export async function pushRefs(push: PushCommand, before: BeforePush, reads: Pus
 
 async function sentBy(push: PushCommand, before: BeforePush, reads: PushReads): Promise<GitRead<{ readonly refs: readonly SentRef[]; readonly submodules: boolean }>> {
   const { dir, sends } = push;
-  if (before.placing || before.otherUser || push.configOverride || (await refsMayMove(before, reads))) {
+  if (before.placing || before.otherConfig || push.configOverride || (await refsMayMove(before, reads))) {
     return failed('an earlier command or a setting on the line may change what it sends');
   }
   if (dir === undefined || !onLocalDrive(dir, reads.platform)) {

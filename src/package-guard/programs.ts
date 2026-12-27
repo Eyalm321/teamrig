@@ -52,8 +52,8 @@ export interface ProgramRun {
   readonly substitution: Substitution | undefined;
   /** True when it may run later than it stands, after what the line holds behind it; see {@link lateCommands}. */
   readonly late: boolean;
-  /** True when `sudo`, `doas`, `su` or `runuser` starts it, at any depth. */
-  readonly otherUser: boolean;
+  /** True when a launcher that brings the git config of another user or another system starts it, at any depth, as `sudo` and `wsl` do. */
+  readonly otherConfig: boolean;
 }
 
 /** Where a command's output goes when it pipes it on to the next command. */
@@ -187,14 +187,14 @@ interface Scope {
   readonly packageRunner: ShellWord | undefined;
   /** See {@link ProgramRun.late}. */
   readonly late: boolean;
-  /** See {@link ProgramRun.otherUser}. */
-  readonly otherUser: boolean;
+  /** See {@link ProgramRun.otherConfig}. */
+  readonly otherConfig: boolean;
 }
 
 /** The outlet of the line's own commands: the screen. */
 const SCREEN: Outlet = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false, otherUser: false };
+const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false, otherConfig: false };
 
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -352,7 +352,7 @@ function visitCommand(
       runner: scope.runner || launched.runner,
       runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
       late: scope.late || launched.late === true || launched.loose === true,
-      otherUser: scope.otherUser || launched.otherUser,
+      otherConfig: scope.otherConfig || launched.otherConfig,
     };
     visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
     if (launched.sameShell) {
@@ -378,7 +378,7 @@ function visitCommand(
       captured: launched.captured,
       substitution: outlet.substitution,
       late: scope.late || launched.loose === true,
-      otherUser: scope.otherUser || launched.otherUser,
+      otherConfig: scope.otherConfig || launched.otherConfig,
     };
     runs.starting?.(run);
     runs.programs.push(run);
@@ -411,7 +411,7 @@ function visitCommand(
  */
 function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late || startsPerPackage(run.name, run.args), otherUser: run.otherUser };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late || startsPerPackage(run.name, run.args), otherConfig: run.otherConfig };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':
