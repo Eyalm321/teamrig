@@ -6612,7 +6612,9 @@ live one may still be working. A discarded entry is not deleted: `restore check`
 wrongly can still be found. This command prints each recorded session as `RESTORE` (how it comes back and at which
 effort, `(config)` or `(last run)`), `CLOSED`, `HUNG`, `KEEP` or `DISCARD`, with the reason, and what each lead's first prompt says of its team. It only
 reads. Each session is read through the AI CLI it ran in, whichever AI CLI the restore runs in; one whose AI CLI keeps
-no transcript teamrig reads is `KEEP` (`its host's transcripts are not read: <why>`), its entry left as it is.
+no transcript teamrig reads is `KEEP` (`its host's transcripts are not read: <why>`), its entry left as it is. A
+session whose place is an outside terminal host ([open.terminalHost]) is `KEEP` too, hung ones included, with the
+`teamrig open <team>/<id> --resume` that reopens it: a restore opens no pane in such a host yet.
 
 Flags: none.
 
@@ -7186,7 +7188,8 @@ again, and gives up an hour after it started; the band above the prompt then say
 helper lives. A mod that held an ask of the run and then answers none (as one did
 after a `/reload-plugins`) counts as holding too: it ends nothing. When no mod claims the ask
 within 10 seconds, it ends the session's Claude Code instead: `launch` starts it again in the same tab, and a tab
-teamrig did not open gets a new tab first; then it runs [refresh.endCommand], if set, without the credential variables (see [teamrig queue](#teamrig-queue))
+teamrig did not open gets a new tab first (not a session whose place is an outside terminal host, [open.terminalHost]:
+teamrig opens no new pane there for a restart yet, so nothing is ended and the session is told how to start afresh in its own pane); then it runs [refresh.endCommand], if set, without the credential variables (see [teamrig queue](#teamrig-queue))
 but those [delivery.passEnv] names. It ends no Claude Code that
 still runs a background shell (a background command or a monitor), since the end would take that too; the session
 is told to type `/clear`, which keeps it. A prompt typed before then cancels it. A restart that did not happen, or an end command that failed, leaves a line in the session's inbox.

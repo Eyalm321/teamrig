@@ -90,10 +90,11 @@ export function deferredTerminalPrograms(load: () => Promise<TerminalPrograms>):
   };
 }
 
-/** The owner's terminal host pins: their four operations, all from the one load. */
+/** The owner's terminal host pins: their operations, all from the one load. */
 export function deferredTerminalHosts(load: () => Promise<TerminalHostOps>): TerminalHostOps {
   const real = once(load);
   return {
+    port: deferredFunction(async () => (await real()).port),
     found: deferredFunction(async () => (await real()).found),
     pinned: deferredFunction(async () => (await real()).pinned),
     serves: deferredFunction(async () => (await real()).serves),
