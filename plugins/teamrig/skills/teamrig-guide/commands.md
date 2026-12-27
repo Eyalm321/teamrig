@@ -926,7 +926,11 @@ deletes those it proves landed; it reads no network and is raised once a reposit
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
+it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host,
+HOST-UNPINNED: [open.terminalHost] names a host that `terminalHosts` pins none of, or HOST-NO-OPEN: the version pinned
+does not serve `open`, so no session opens in it until the owner pins one that does or changes the key, or, only a
+note, HOST-SERVES-UNKNOWN: the pin is older than the list of requests a pin keeps, which `teamrig owner pin <host>`
+records; each is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, and
 its session, told at the target, a second window as long as the target and at most 24 h (at once when the lead
@@ -6145,7 +6149,9 @@ Flags:
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
-  `teamrig-<title>` (watch it with `tmux attach -t`).
+  `teamrig-<title>` (watch it with `tmux attach -t`). A team whose owner set [open.terminalHost] means its sessions for
+  an outside terminal host of `terminalHosts`: the flag, and a session's own `launch.<id>.terminal`, win over it.
+  teamrig opens no session in such a host yet, so without either the open is refused, and says so.
 - `--project <dir>`: the folder to open in; default the config's `launch.<id>.project`, else `team.project`, else
   the folder holding the team's `.teamrig.json`. A closed session whose last Claude Code session ran in another folder
   opens fresh in this one, since Claude Code resumes a transcript only in its own folder.

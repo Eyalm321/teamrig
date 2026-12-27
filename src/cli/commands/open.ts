@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { describeLaunch, describeRestriction, launchModelKey, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, terminalOf } from '../../config/launch.ts';
+import { describeLaunch, describeRestriction, launchModelKey, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, sessionTerminalOf, type SessionTerminal } from '../../config/launch.ts';
 import type { ConfigIssue } from '../../config/reader.ts';
 import type { Roster } from '../../config/roster.ts';
 import { isEffortLevel, isTerminalChoice, TERMINALS, type EffortLevel, type KitConfig, type LaunchConfig, type LaunchRestriction, type TerminalChoice } from '../../config/types.ts';
@@ -45,6 +45,7 @@ import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from '../li
 import { movedRefusal } from '../moved-guard.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { launchListing, type LaunchListing } from '../skill-listing.ts';
+import { outsideHostRefusal } from '../open-host-check.ts';
 import { tabFocusOf } from '../tab-focus.ts';
 import { loadTree } from '../tree.ts';
 import { noteResumedTab } from '../wake-opened.ts';
@@ -198,7 +199,7 @@ export async function open(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const config = requireConfig(kit, runtime, 'read');
   const roster = await rosterOf(runtime, kit, config);
   const id = sessionIdOf(roster, address?.session ?? target);
-  const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
+  const place = sessionTerminalOf(config, id, terminalFlag(args.flags.get('terminal')));
   const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
   const prompt = args.flags.get('prompt');
   const given = args.flags.get('project') !== undefined;
@@ -206,7 +207,7 @@ export async function open(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   if (fresh && args.switches.has('resume')) {
     throw new UsageError('--fresh starts a new session and --resume goes on in the last one: give one of them');
   }
-  const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
+  const opened = await openSession(runtime, kit, config, roster, { team, id, project, ...place, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
   return printOpenResult(runtime, opened);
 }
 
@@ -223,11 +224,10 @@ export function printOpenResult(runtime: CliRuntime, opened: OpenResult): ExitCo
 }
 
 /** One session to open: where, in which terminal, the first prompt `--prompt` gave, and whether `--resume` was given. */
-export interface OpenRequest {
+export interface OpenRequest extends SessionTerminal {
   readonly team: string;
   readonly id: string;
   readonly project: string;
-  readonly terminal: TerminalChoice;
   /** The first prompt in place of the one the session's state gives. */
   readonly prompt?: string;
   readonly asked: boolean;
@@ -284,6 +284,9 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const runtime = await ownHostRun(caller, kit, id);
   const name = roster.nameOf(id) ?? id;
   await refuseLiveRun(runtime, kit, roster, id, name);
+  if (request.terminalHost !== undefined) {
+    throw new RefusedError(outsideHostRefusal(`${name} (session ${id})`, id, request.terminalHost, config.terminalHosts));
+  }
   await refuseHooklessHost(runtime, config, team, id, name);
   const store = new RefreshStore(runtime.files, kit.paths);
   const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);

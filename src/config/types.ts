@@ -2029,6 +2029,8 @@ export interface OpenConfig {
   readonly model?: string;
   /** The effort every session starts at whose `launch.<id>.effort` is unset; unset, as `model`. */
   readonly effort?: EffortLevel;
+  /** The host of `terminalHosts` the team's sessions open in, in place of `terminal`; unset, none (config/launch.ts `sessionTerminalOf`). */
+  readonly terminalHost?: string;
   /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
   /**

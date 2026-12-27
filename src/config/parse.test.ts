@@ -1066,6 +1066,16 @@ describe('parseConfig', () => {
     assert.equal(Object.keys(parseConfig({ ...ROSTER, connectors: atLimit }).config.connectors).length, CONNECTOR_LIMITS.maxConnectors);
   });
 
+  it('opens sessions in no outside terminal host unless one is named, by the shape of a host name', () => {
+    assert.equal(parseConfig(ROSTER).config.open.terminalHost, undefined);
+    const named = parseConfig({ ...ROSTER, open: { terminalHost: 'my-term' } });
+    assert.deepEqual([named.issues, named.config.open.terminalHost], [[], 'my-term']);
+    for (const wrong of ['My Term', 'my_term', '../term', '', 7]) {
+      const parsed = parseConfig({ ...ROSTER, open: { terminalHost: wrong } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.open.terminalHost], [['open.terminalHost'], undefined], String(wrong));
+    }
+  });
+
   it('pins no terminal host by default', () => {
     assert.deepEqual(parseConfig(ROSTER).config.terminalHosts, {});
   });

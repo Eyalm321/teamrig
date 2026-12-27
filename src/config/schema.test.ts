@@ -102,6 +102,7 @@ const EVERY_KEY = {
   // An empty section: the keys under an id are the connector's own, so the schema lists none of them.
   connectors: { tracker2: {}, phone: { senders: [{ id: '42', role: 'owner' }] } },
   terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'], serves: ['open'], secretEnv: ['TERM_KEY'], staged: true, previous: { path: '/opt/term/host', sha256: 'b'.repeat(64), args: ['--old'], serves: ['focus'], secretEnv: ['OLD_KEY'] } } },
+  open: { terminalHost: 'term' },
   chat: { notices: { blocker: ['phone'] }, caps: { digestMinutes: 5, perSenderPerHour: 6, treePerHour: 20 }, aliases: { web: 'Web' } },
   paths: { state: '/s', inbox: '/i', skills: '/k' },
   exec: { path: ['C:/tools'], webhookEnv: 'EXEC_WEBHOOK_URL' },
@@ -694,6 +695,7 @@ describe('config.schema.json', () => {
     const names = node['propertyNames'];
     assert.ok(isRecord(names));
     assert.equal(names['pattern'], TERMINAL_HOST_LIMITS.namePattern.source);
+    assert.equal(nodeAt(await loadSchema(), 'open.terminalHost')['pattern'], TERMINAL_HOST_LIMITS.namePattern.source);
     const pin = properties(anyProperty(node) ?? {});
     const previous = pin['previous'];
     assert.ok(isRecord(previous));
