@@ -1,0 +1,107 @@
+import { writeAtomic, type Files } from '../core/files.ts';
+import { isRecord } from '../core/guards.ts';
+import type { Mutex, Sleep } from '../core/lock.ts';
+
+/**
+ * The wake tokens of every team's sessions in outside terminal hosts, in one file of the kit home (`HOST_TOKENS`). A
+ * token lets its holder type a prompt into the session's pane, so it stands apart from the record of panes: the file is
+ * the user's alone, the secret guard refuses a session's read of it and the install guard its write. A token goes when
+ * its pane's record ends.
+ */
+export interface HostToken {
+  readonly team: string;
+  readonly session: string;
+  /** The host's name in the team's config. */
+  readonly host: string;
+  /** The host's own id of the pane the token wakes. */
+  readonly pane: string;
+  readonly token: string;
+}
+
+/** The token file: read it, and write it readable by the user alone from its creation. */
+export interface HostTokenFile {
+  read(): Promise<string | undefined>;
+  writePrivate(text: string): Promise<void>;
+}
+
+/** The file is there and is not one teamrig can read. `why` never holds a word of it. */
+export type HostTokensChange = { readonly kind: 'done' } | { readonly kind: 'unreadable'; readonly why: string };
+
+const VERSION = 1;
+
+/** User-only: read and write for the owner, nothing for anyone else. */
+const PRIVATE_MODE = 0o600;
+
+/** The token file at `path` on the real filesystem, written through a sibling created with {@link PRIVATE_MODE}. */
+export function nodeHostTokenFile(path: string, files: Pick<Files, 'read'>, sleep: Sleep): HostTokenFile {
+  return {
+    read: () => files.read(path),
+    writePrivate: (text) => writeAtomic(path, text, sleep, PRIVATE_MODE),
+  };
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+function tokenOf(value: unknown): HostToken | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { team, session, host, pane, token } = value;
+  return isText(team) && isText(session) && isText(host) && isText(pane) && isText(token) ? { team, session, host, pane, token } : undefined;
+}
+
+/** The tokens the text holds, or undefined when any part of it is not the file's. */
+export function parseHostTokens(text: string): readonly HostToken[] | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value) || value['version'] !== VERSION || !Array.isArray(value['tokens'])) {
+    return undefined;
+  }
+  const tokens = value['tokens'].map(tokenOf).filter((token) => token !== undefined);
+  return tokens.length === value['tokens'].length ? tokens : undefined;
+}
+
+export class HostTokens {
+  private readonly file: HostTokenFile;
+  private readonly lock: Mutex;
+
+  constructor(file: HostTokenFile, lock: Mutex) {
+    this.file = file;
+    this.lock = lock;
+  }
+
+  /** Keeps the token of a session's pane, in place of the one an earlier pane of the session had. */
+  put(entry: HostToken): Promise<HostTokensChange> {
+    return this.change((tokens) => [...tokens.filter(({ team, session }) => team !== entry.team || session !== entry.session), entry]);
+  }
+
+  /** Removes the token of a pane whose record ended; the one of a newer pane of the session stays. */
+  drop(ended: Omit<HostToken, 'token'>): Promise<HostTokensChange> {
+    return this.change((tokens) =>
+      tokens.filter(({ team, session, host, pane }) => team !== ended.team || session !== ended.session || host !== ended.host || pane !== ended.pane),
+    );
+  }
+
+  /** Writes what `next` makes of the tokens, under the lock, as the file serves every team; a file that does not read stays as it is. */
+  private change(next: (tokens: readonly HostToken[]) => readonly HostToken[]): Promise<HostTokensChange> {
+    return this.lock.run(async () => {
+      const text = await this.file.read();
+      const tokens = text === undefined ? [] : parseHostTokens(text);
+      if (tokens === undefined) {
+        return { kind: 'unreadable', why: "teamrig's file of wake tokens is not one it can read" };
+      }
+      const kept = next(tokens);
+      // A drop that found nothing keeps the length; a put always writes, as its token is new.
+      if (kept.length !== tokens.length || kept.some((token, index) => token !== tokens[index])) {
+        await this.file.writePrivate(`${JSON.stringify({ version: VERSION, tokens: kept })}\n`);
+      }
+      return { kind: 'done' };
+    });
+  }
+}
