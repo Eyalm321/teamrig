@@ -1193,7 +1193,8 @@ It has no setting. Its kit and hook-file places read no team config, so a missin
 plugin folders come from the config, so the guard opens it on each call, and one that does not load still guards the
 folders its raw JSON names. Like the pass-record guard it
 reads only the call: a script the session writes and starts still reaches the files, as sessions and the owner share
-one account.
+one account. Two more limits hold for the record of host panes: a shell line on another team's state folder that its
+config moved elsewhere is not held, and a line may move a whole team folder away.
 
 ## Before a file write: the delivery guard
 
