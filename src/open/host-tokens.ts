@@ -24,8 +24,17 @@ export interface HostTokenFile {
   writePrivate(text: string): Promise<void>;
 }
 
-/** The file is there and is not one teamrig can read. `why` never holds a word of it. */
-export type HostTokensChange = { readonly kind: 'done' } | { readonly kind: 'unreadable'; readonly why: string };
+/**
+ * `unreadable`: the file is there and is not one teamrig can read. `refused`: the token is not one teamrig mints.
+ * `why` never holds a word of the file or the token.
+ */
+export type HostTokensChange = { readonly kind: 'done' } | { readonly kind: 'unreadable'; readonly why: string } | { readonly kind: 'refused'; readonly why: string };
+
+/**
+ * What a token must look like to be kept: the base64url text of 32 random bytes or more (`mintWakeToken`), which holds
+ * letters of both cases. A short one or one of plain words could be guessed, and the redactor would not know it.
+ */
+const MINTED = /^(?=.*[a-z])(?=.*[A-Z])[\w-]{43,}$/;
 
 const VERSION = 1;
 
@@ -77,7 +86,10 @@ export class HostTokens {
   }
 
   /** Keeps the token of a session's pane, in place of the one an earlier pane of the session had. */
-  put(entry: HostToken): Promise<HostTokensChange> {
+  async put(entry: HostToken): Promise<HostTokensChange> {
+    if (!MINTED.test(entry.token)) {
+      return { kind: 'refused', why: 'it is not a random one of 32 bytes or more' };
+    }
     return this.change((tokens) => [...tokens.filter(({ team, session }) => team !== entry.team || session !== entry.session), entry]);
   }
 

@@ -7,9 +7,10 @@ import { nodeFiles } from '../core/files.ts';
 import { realSleep, type Mutex } from '../core/lock.ts';
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { HostTokens, nodeHostTokenFile, parseHostTokens, type HostToken, type HostTokenFile } from './host-tokens.ts';
+import { mintWakeToken } from './open-tab.ts';
 
-const ALPHA: HostToken = { team: 'app', session: 'alpha', host: 'tiles', pane: 'p-7', token: 'wake-alpha' };
-const OTHER_TEAM: HostToken = { ...ALPHA, team: 'site', token: 'wake-site' };
+const ALPHA: HostToken = { team: 'app', session: 'alpha', host: 'tiles', pane: 'p-7', token: mintWakeToken() };
+const OTHER_TEAM: HostToken = { ...ALPHA, team: 'site', token: mintWakeToken() };
 
 const FREE: Mutex = { run: (task) => task() };
 
@@ -42,8 +43,18 @@ describe('HostTokens', () => {
     const tokens = new HostTokens(file, FREE);
     assert.deepEqual(await tokens.put(ALPHA), { kind: 'done' });
     await tokens.put(OTHER_TEAM);
-    await tokens.put({ ...ALPHA, pane: 'p-8', token: 'wake-next' });
-    assert.deepEqual(file.held(), [OTHER_TEAM, { ...ALPHA, pane: 'p-8', token: 'wake-next' }]);
+    const next = { ...ALPHA, pane: 'p-8', token: mintWakeToken() };
+    await tokens.put(next);
+    assert.deepEqual(file.held(), [OTHER_TEAM, next]);
+  });
+
+  it('keeps no token that is short, of plain words or no base64url text, and repeats none', async () => {
+    const minted = mintWakeToken();
+    for (const token of ['', minted.slice(0, 42), 'wake-the-pane-of-the-session-named-alpha-in-its-host', `${minted}\n`, `${minted} x`]) {
+      const file = new HeldFile();
+      assert.deepEqual(await new HostTokens(file, FREE).put({ ...ALPHA, token }), { kind: 'refused', why: 'it is not a random one of 32 bytes or more' });
+      assert.equal(file.text, undefined);
+    }
   });
 
   it("drops the token of the pane that ended, never a newer pane's, another host's or another team's", async () => {
