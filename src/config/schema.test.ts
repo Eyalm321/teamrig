@@ -251,6 +251,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   maxBytesPerHook: 'budget.maxBytesPerHook',
   budgetResets: 'budget.resets',
   budgetResetCount: 'budget.resets[].count',
+  refreshHelperHoldMinutes: 'refresh.helperHoldMaxMinutes',
   hiringReviewDays: 'hiring.reviewDays',
   hiringResumeMaxTokens: 'hiring.resumeMaxTokens',
   hiringResumeMaxIdleDays: 'hiring.resumeMaxIdleDays',

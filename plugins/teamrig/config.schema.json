@@ -2897,6 +2897,18 @@
           "maximum": 120,
           "default": 20
         },
+        "helperHoldMaxMinutes": {
+          "description": "How long live helpers of a session (its background agents and teammates) may hold its automatic refresh before helperHoldAction applies. While they hold it, the restart keeps asking past the hour after which it otherwise gives up. 0: no cap, and it gives up after that hour.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 120
+        },
+        "helperHoldAction": {
+          "description": "What happens once helpers held a session's automatic refresh for helperHoldMaxMinutes. ask: its leader gets one inbox line that names the helpers, and the refresh goes on waiting. clear: the refresh runs anyway, which ends the helpers; a draft, the person's own hold and the countdown still hold it.",
+          "enum": ["ask", "clear"],
+          "default": "ask"
+        },
         "compactCeilingTokens": {
           "x-teamrig-served": "value",
           "description": "While a session's handover is asked for or written, the plugin's mod stops Claude Code's own compaction (trigger auto) of its main conversation as long as its context, as Claude Code estimates it, is under this many tokens: the /clear at the turn's end replaces it. Where a managed mod runs first and sends the compaction on past the plugin's mod, the classic PreCompact hook stops it instead, on the context it estimates from the transcript and a 200,000-token window. On a window reported larger, it is stopped up to 80% of that window where that is past this ceiling: 800,000 on a 1M one. Past it a compaction goes through; /compact and a subagent's own compaction are never stopped. Apart from it, the first automatic compaction of a tab is held back once for the refresh, which then asks for the handover. 0: never stopped, not even that once. It also bounds an open owner meeting (the lead's daily one, or a booked one from its meeting start M<n>), which holds the refresh of each session in it only under it; 0 holds it until the meeting ends.",

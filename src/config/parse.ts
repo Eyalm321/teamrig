@@ -133,6 +133,7 @@ import {
   isDbClientVocabulary,
   isDbProgramShape,
   isDbWrites,
+  HELPER_HOLD_ACTIONS,
   HIRING_POLICIES,
   isAdHocRunners,
   isPackageInstalls,
@@ -150,6 +151,7 @@ import {
   isWorkKind,
   isEscalation,
   isGoalsMode,
+  isHelperHoldAction,
   isHiringPolicy,
   isOverAction,
   isWeekTrimDefault,
@@ -3028,6 +3030,7 @@ function parseRefresh(read: ConfigReader, raw: JsonRecord, sessions: readonly st
   const path = 'refresh';
   const defaults = DEFAULT_REFRESH;
   const handoverDir = read.optionalString(raw, 'handoverDir', path);
+  const helperHoldAction = read.string(raw, 'helperHoldAction', path, defaults.helperHoldAction, oneOf(HELPER_HOLD_ACTIONS));
   read.dropped(raw, 'largeWindowContextTokens', path, LARGE_WINDOW_DROPPED);
   return {
     enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
@@ -3040,6 +3043,8 @@ function parseRefresh(read: ConfigReader, raw: JsonRecord, sessions: readonly st
     restartDelaySeconds: read.integer(raw, 'restartDelaySeconds', path, defaults.restartDelaySeconds, RESTART_DELAY_SECONDS),
     holdAfterActivityMinutes: read.integer(raw, 'holdAfterActivityMinutes', path, defaults.holdAfterActivityMinutes, HOLD_AFTER_ACTIVITY_MINUTES),
     countdownSeconds: read.integer(raw, 'countdownSeconds', path, defaults.countdownSeconds, COUNTDOWN_SECONDS),
+    helperHoldMaxMinutes: read.integer(raw, 'helperHoldMaxMinutes', path, defaults.helperHoldMaxMinutes, CONFIG_LIMITS.refreshHelperHoldMinutes),
+    helperHoldAction: isHelperHoldAction(helperHoldAction) ? helperHoldAction : defaults.helperHoldAction,
     compactCeilingTokens: read.integer(raw, 'compactCeilingTokens', path, defaults.compactCeilingTokens, COMPACT_CEILING_TOKENS),
     handoverMaxBytes: read.integer(raw, 'handoverMaxBytes', path, defaults.handoverMaxBytes, HANDOVER_MAX_BYTES),
     handoverWarnBytes: read.integer(raw, 'handoverWarnBytes', path, defaults.handoverWarnBytes, HANDOVER_MAX_BYTES),

@@ -1717,6 +1717,17 @@ export const AUTO_RESTART_LEAD = 'lead';
 export type AutoRestart = boolean | typeof AUTO_RESTART_LEAD;
 
 /**
+ * What the automatic restart does once live helpers held it for `refresh.helperHoldMaxMinutes`: `ask` tells the
+ * session's leader once and goes on waiting; `clear` runs the /clear, which ends the helpers.
+ */
+export const HELPER_HOLD_ACTIONS = ['ask', 'clear'] as const;
+export type HelperHoldAction = (typeof HELPER_HOLD_ACTIONS)[number];
+
+export function isHelperHoldAction(value: unknown): value is HelperHoldAction {
+  return HELPER_HOLD_ACTIONS.some((action) => action === value);
+}
+
+/**
  * Context refresh: at any turn end with the session's context at or over `contextTokens`, at a task end
  * (`set <id> --status done`) with `everyTasks` tasks finished since its context was last fresh, or after the lead
  * asked for it, the session writes a handover; then the user types /clear, or teamrig starts it fresh on its own
@@ -1768,6 +1779,13 @@ export interface RefreshConfig {
    * "Refresh now" and "Hold 10 min"; a key in the prompt holds it too. 0: no count, the /clear runs once nothing else holds it.
    */
   readonly countdownSeconds: number;
+  /**
+   * How long the session's live helpers may hold the automatic restart before `helperHoldAction` applies. While they
+   * hold it and this is not 0, the restart keeps asking past the hour after which it otherwise gives up. 0: no cap,
+   * and it gives up after that hour.
+   */
+  readonly helperHoldMaxMinutes: number;
+  readonly helperHoldAction: HelperHoldAction;
   /**
    * While a session's handover is asked for or written (the fresh start to come), the plugin's mod stops Claude Code's
    * own compaction (trigger `auto`) of its main conversation as long as the context, as Claude Code estimates it, is
