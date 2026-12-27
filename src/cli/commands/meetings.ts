@@ -37,7 +37,7 @@ import { SpotlitStore, spotlitUntil } from '../../meeting/spotlit.ts';
 import { ownerInRefusal, ownerStillIn } from '../../meeting/owner-left.ts';
 import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
-import { focusTab, sessionTabTitles } from '../../open/focus.ts';
+import { sessionTabTitles } from '../../open/focus.ts';
 import { shellCommand } from '../../open/quote.ts';
 import { WakeAsks, type WakeAsk } from '../../wake/asks.ts';
 import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -52,6 +52,7 @@ import { focusLine, openSession } from './open.ts';
 import { ownRegister } from './register.ts';
 import { sessionProjectOf } from './setup.ts';
 import { fileLockOf } from '../file-locks.ts';
+import { focusSession } from '../focus-session.ts';
 import { loadTree } from '../tree.ts';
 import { otherTeamsMeetingsOf } from '../tree-meetings.ts';
 
@@ -509,7 +510,7 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
   const asks = new WakeAsks(runtime.files, mk.kit.paths.wakeAsks);
   if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)).kind === 'running') {
     const title = tabTitleOf(mk, id);
-    const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), sessionTabTitles(mk.kit.paths.team, name)), name, title);
+    const focused = focusLine(await focusSession(runtime, mk.kit, mk.config, { id, name, terminal: terminalOf(mk.config, id) }), name, title);
     if (!mk.config.wake.enabled) {
       return [focused, `NOT WOKEN ${name}: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt`];
     }

@@ -4557,6 +4557,11 @@ Claude Code it last started in has ended) or with no start recorded. The Session
 records that process at each start (`state/sessions/<id>.json`); a process id the host gave to a later process
 does not count. Then the host's free memory and commit charge (Windows, and Linux under strict overcommit). It only reads.
 
+For a team whose sessions open in an outside terminal host, a line before the last names the panes that host lists and
+no team's record names, as an open that got no answer may leave one: `terminal host tiles: 1 pane(s) no team's record
+names: 14 (idle); teamrig neither focuses nor closes them`. They may be the person's own; teamrig takes none of them for a
+session's. A host that lists no panes gets no line.
+
 With `--pass` it prints, in the roster's order, what an idle pass would do, and changes nothing: `CLOSE` a running
 session [teamrig close](#teamrig-close) would close (quiet `open.headroom.closeIdleMinutes` or more, nothing it can
 start under the wake priority its budget leaves it, no [urgent line](hooks.md#urgent-lines) waiting to wake it),
@@ -4690,6 +4695,11 @@ A session running in a second tab beside its own (a later tab its launcher start
 process) has that second tab closed first, whatever its quiet, and no idle check: `CLOSED second tab of <name>
 (session <id>): launcher <pid> (AI CLI process <pid>); its own tab runs on`. Its own tab is kept; a later close
 closes it by the checks above.
+
+A session in an outside terminal host ([open.terminalHost](#teamrig-open)) has its pane closed there too, by the
+team's record and never by a title, once its AI CLI has ended. When the pane was not closed, the session is closed all
+the same and a `WARN` line says which pane may still stand and why: the host failed or closes no pane, is no longer
+pinned or pinned at another path, or the record cannot be read.
 
 Flags:
 
@@ -5660,6 +5670,9 @@ window's name. The title looked for is `[shop] web`, then the session's name, `s
 wrote over it, such as `✳ shop-web`. Windows may keep another app's window in front: the tab is then selected in its
 own window (`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that
 selects a tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
+A session in an outside terminal host is brought to the front there by its recorded pane (`FOCUSED shop-web's pane 12 of
+the terminal host tiles, [shop] web`); its tab is looked for by title only once that host no longer has the pane. [teamrig
+meet](#teamrig-meet) and the needs-you band's Focus do the same.
 
 A session with no tab running prints `OPENED shop-web (session web) in a new Windows Terminal tab ...; its first
 prompt opens the meeting`. Where no terminal can open it prints `MANUAL` and the command to run; with no room on the
