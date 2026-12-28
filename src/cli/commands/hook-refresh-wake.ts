@@ -10,9 +10,10 @@ import { refreshNoteLinesOf } from './hook.ts';
 
 /**
  * How long the wake waits for the SessionStart hook beside it to bind the tab and take the refresh: past that hook's
- * 15 s time limit (hooks.json), so a take still running is never raced, and inside this hook's own 30 s.
+ * 60 s time limit (hooks.json), so a take still running is never raced, and inside this hook's own 90 s, with time left
+ * to wait for a lock. A refresh that hook did take is seen within WAKE_POLL_MS: only one it did not waits this long.
  */
-export const WAKE_WAIT_MS = 20_000;
+export const WAKE_WAIT_MS = 65_000;
 /** How often it looks in that time. */
 export const WAKE_POLL_MS = 500;
 

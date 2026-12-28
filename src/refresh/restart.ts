@@ -149,11 +149,12 @@ export const CLAIM_WAIT_MS = 10_000;
 /**
  * How long a claimed /clear has to reach the SessionStart `clear` hook, which takes the refresh (the state leaves
  * `ready`), before the runner calls it not run (#1819). The clear hand's run is stopped at 30 s (`hook clear-claim`'s
- * timeout), and a run stopped after it wrote its claim but before it read it ran no /clear; a /clear it did run
- * starts the new session well inside this, the rest being room for a loaded host. A host loaded enough to stop that
- * hook leaves the refresh untaken though the /clear ran: the runner then looks for the session it started (`lateTake`).
+ * timeout), and a run stopped after it wrote its claim but before it read it ran no /clear; after a /clear it did run,
+ * that hook has 60 s of its own (hooks.json), so it can end 90 s after the claim, and this is past that: a take still
+ * running is never raced. A host loaded enough to stop that hook leaves the refresh untaken though the /clear ran: the
+ * runner then looks for the session it started (`lateTake`).
  */
-export const CLEAR_TAKEN_WAIT_MS = 60_000;
+export const CLEAR_TAKEN_WAIT_MS = 100_000;
 
 /** Why a restart failed when its tab claimed the /clear but no new session took the refresh. */
 export const CLAIMED_NO_CLEAR = 'the tab claimed the /clear but ran none';
