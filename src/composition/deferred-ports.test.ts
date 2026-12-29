@@ -19,6 +19,7 @@ import {
   deferredExecSpawner,
   deferredFunction,
   deferredHookRunner,
+  deferredHostTokenFile,
   deferredHttpClient,
   deferredInstallMark,
   deferredOwnerProof,
@@ -233,6 +234,21 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(await hosts.prune('/copies', new Set(['b'.repeat(64)])), undefined);
     assert.equal(await hosts.port('/copies', pin), port);
     assert.deepEqual(calls, ['found', 'pinned /copies', 'serves /copies', 'prune /copies 1', 'port /copies']);
+    assert.equal(real.loads(), 1);
+  });
+
+  it('the wake token files read and write through the real one at their path, from one load', async () => {
+    const texts = new Map<string, string>();
+    const real = counted((path: string) => ({
+      read: async () => texts.get(path),
+      writePrivate: async (text: string) => void texts.set(path, text),
+    }));
+    const fileAt = deferredHostTokenFile(real.load);
+    const [file, other] = [fileAt('/kit/tokens.json'), fileAt('/other/tokens.json')];
+    assert.equal(real.loads(), 0);
+    await file.writePrivate('{}');
+    assert.equal(await file.read(), '{}');
+    assert.equal(await other.read(), undefined);
     assert.equal(real.loads(), 1);
   });
 

@@ -37,7 +37,6 @@ import { GIT_MERGE, gitVersionIn } from '../merge/git.ts';
 import { nodeProcesses } from '../open/processes.ts';
 import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from '../open/session-processes.ts';
 import { nodeStepHandoff } from '../open/step-handoff.ts';
-import { nodeHostTokenFile } from '../open/host-tokens.ts';
 import { nodeTerminalModes } from '../open/terminal-reset.ts';
 import { httpPackageRegistry } from '../package-guard/registry.ts';
 import { GIT_CLI, GIT_COMMIT_LOG } from '../push-guard/git.ts';
@@ -211,7 +210,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     run: runnerFor(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: deferred.terminalPrograms,
     terminalHosts: deferred.terminalHosts,
-    hostTokenFile: (path) => nodeHostTokenFile(path, nodeFiles(realSleep), realSleep),
+    hostTokenFile: deferred.hostTokenFile,
     credentials: systemCredentials(process.platform, runCredentialTool),
     keys: {
       keeper: systemCredentialKeeper(
