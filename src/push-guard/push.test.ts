@@ -365,6 +365,14 @@ describe('evaluatePushes: where a push hides', () => {
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | { { grep git; }; } | perl", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | if grep -q x f; then grep git; fi | perl", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | while read -r l; do echo \"$l\"; done | sh", 'ask', 'doubt'],
+      // In a script the line starts, a pipe or a redirection outside the script is not seen, so the perl line asks there.
+      ["bash -c \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\" | perl", 'ask', 'doubt'],
+      ["eval \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\" | perl", 'ask', 'doubt'],
+      ["bash -c \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\" > run.sh", 'ask', 'doubt'],
+      ["bash <<'EOF' | perl\nperl -ne 'print if /`git push origin main`/' docs/x.md\nEOF", 'ask', 'doubt'],
+      ["{ bash -c \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\"; } | perl", 'ask', 'doubt'],
+      ["ssh h \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\" | perl", 'ask', 'doubt'],
+      ["bash -c \"perl -ne 'print if /\\`git push origin main\\`/' docs/x.md\"", 'ask', 'doubt'],
       // A reader named by a path is not taken as the plain reader: it may be any program.
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | ./grep git", 'ask', 'doubt'],
       ["perl -ne 'print if /`git push origin main`/' docs/x.md | /x/grep git", 'ask', 'doubt'],

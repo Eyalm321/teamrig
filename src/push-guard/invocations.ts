@@ -679,7 +679,9 @@ class GitInvocationFinder {
     // line's own shell has the user's HOME; a script it starts may be handed another (`HOME=x bash -c`).
     const commands = dialect === 'bash' ? resolveLiteralVariables(parsed, depth === 0 ? location.home : undefined) : parsed.commands;
     const rereading = dialect === 'bash' ? this.rereading(commands) : [];
-    const runsOn = rereading.length > 0 ? outputRunsOn(commands, this.lineCommands) : [];
+    // Only the line's own parse shows where output goes: a pipe or a redirection outside a script the line starts
+    // (`bash -c '...' | perl`) is not in the script's parse, so there every command's output counts as text that may run.
+    const runsOn = depth === 0 && rereading.length > 0 ? outputRunsOn(commands, this.lineCommands) : [];
     // Which commands the readings differ on, aligned with `commands`, and whether one of them runs git or leaves a doubt.
     // A command fed by a pipe or a passed body from one they differ on counts as split too, as what it reads differs.
     const split = splitCommands(parsed);
