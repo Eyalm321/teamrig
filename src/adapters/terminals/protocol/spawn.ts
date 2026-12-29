@@ -72,13 +72,13 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function answerOf(label: string, result: ProgramResult): TransportAnswer {
+function answerOf(label: string, result: ProgramResult, secret?: string): TransportAnswer {
   if (result.end.kind === 'signal') {
     return unanswered(`${label} was stopped by ${result.end.signal}, as when it outlives its time limit`);
   }
   if (result.end.code !== 0) {
     const [first = ''] = result.stderr.trim().split(/\r?\n/);
-    return unanswered(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first)}`}`);
+    return unanswered(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first, secret)}`}`);
   }
   return { kind: 'answered', output: result.stdout };
 }
@@ -99,19 +99,20 @@ function isFailedStop(error: unknown): boolean {
 
 /**
  * Runs a checked program once and reads how it ended; `label` names it in a failure. `failed` only when the program
- * never started, so it cannot have done what the request asks. Never a throw.
+ * never started, so it cannot have done what the request asks. What it quotes is without `secret`, the wake token the
+ * request holds. Never a throw.
  */
-export async function runPinned(label: string, run: ProgramRunner, request: ProgramRequest): Promise<TransportAnswer> {
+export async function runPinned(label: string, run: ProgramRunner, request: ProgramRequest, secret?: string): Promise<TransportAnswer> {
   try {
-    return answerOf(label, await run(request));
+    return answerOf(label, await run(request), secret);
   } catch (error) {
     if (error instanceof ProgramOutputCapError) {
       return unanswered(`${label} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it`);
     }
     if (isFailedStop(error)) {
-      return unanswered(`${label} could not be stopped: ${quoted(messageOf(error))}`);
+      return unanswered(`${label} could not be stopped: ${quoted(messageOf(error), secret)}`);
     }
-    return failed(`${label} would not start: ${quoted(messageOf(error))}`);
+    return failed(`${label} would not start: ${quoted(messageOf(error), secret)}`);
   }
 }
 
@@ -125,7 +126,7 @@ export async function runPinned(label: string, run: ProgramRunner, request: Prog
 export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options: PinnedRunOptions = {}): Transport {
   const problem = pinProblem(pin);
   const env = options.kitWorld === undefined ? shortEnv(ports.env) : { ...shortEnv(ports.env), [KIT_MODE_ENV]: options.kitWorld };
-  return async (line) => {
+  return async (line, secret) => {
     if (problem !== undefined) {
       return failed(problem);
     }
@@ -143,6 +144,6 @@ export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options:
     } catch (error) {
       return failed(`teamrig could not read or copy the terminal program ${pin.path}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, cwd: dirname(program), input: line });
+    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, cwd: dirname(program), input: line }, secret);
   };
 }

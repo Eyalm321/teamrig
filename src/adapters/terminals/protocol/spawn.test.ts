@@ -126,6 +126,17 @@ describe('pinnedTransport', () => {
     assert.doesNotMatch(answer.kind === 'unanswered' ? answer.why : '', /\x1b|more/);
   });
 
+  it("takes the request's wake token out of the stderr and the error it quotes", async () => {
+    const token = 'aB1-'.repeat(11);
+    const exited = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 2 }, stdout: '', stderr: `bad request {"wakeToken":"${token}"}\n` });
+    assert.deepEqual(await pinnedTransport(PIN, portsOf({ run: exited }).ports)(LINE, token), {
+      kind: 'unanswered',
+      why: `the terminal program ${PROGRAM} exited with code 2: bad request {"wakeToken":"[token]"}`,
+    });
+    const thrown = (): Promise<ProgramResult> => Promise.reject(new Error(`no start with ${token}`));
+    assert.deepEqual(await pinnedTransport(PIN, portsOf({ run: thrown }).ports)(LINE, token), { kind: 'failed', why: `the terminal program ${PROGRAM} would not start: no start with [token]` });
+  });
+
   it('names a run that exits non-zero with no stderr by its code alone', async () => {
     const run = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 3 }, stdout: '', stderr: '' });
     const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);

@@ -66,6 +66,20 @@ describe('the terminal protocol wire', () => {
     assert.equal(long.kind === 'failed' && long.why.length, 'the terminal refused the request: '.length + QUOTE_CAP + 3);
   });
 
+  it("takes the request's wake token out of a quoted text before the cut, one the program printed in part too", () => {
+    const token = 'aB1-'.repeat(11);
+    const said = (message: string): string => {
+      const reply = replyOf(1, line({ jsonrpc: '2.0', id: 1, error: { code: 1, message } }), token);
+      return reply.kind === 'failed' ? reply.why.replace('the terminal refused the request: ', '') : reply.kind;
+    };
+    assert.equal(said(`bad {"wakeToken":"${token}"} and ${token}`), 'bad {"wakeToken":"[token]"} and [token]');
+    const pad = 'x'.repeat(QUOTE_CAP - 10);
+    assert.equal(said(`${pad} ${token}`), `${pad} [token]`, 'the cut would have left a part of it');
+    assert.equal(said(`bad wakeToken=${token.slice(0, 20)}... or ${token.slice(5, 13)}`), 'bad wakeToken=[token]... or [token]');
+    assert.equal(said(`${token.slice(0, 15)}\n${token.slice(15)}`), '[token] [token]');
+    assert.equal(said(`code ${token.slice(0, 7)}`), `code ${token.slice(0, 7)}`);
+  });
+
   it('keeps of a capabilities answer only the requests the protocol has and the texts that are versions', () => {
     assert.deepEqual(capabilitiesOf({ requests: ['open', 'paint', 'open', 'list'], interfaces: ['1.0', 'one', '1.2'], seesDraft: false }), { requests: ['open', 'list'], interfaces: ['1.0', '1.2'], seesDraft: false });
     assert.equal(capabilitiesOf({ requests: ['open'], interfaces: ['1.0'] }), undefined);

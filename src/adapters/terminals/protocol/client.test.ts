@@ -153,6 +153,28 @@ describe('protocolTerminal, an open whose result never came', () => {
     });
   }
 
+  it('quotes no wake token a program repeats, and hands it to the transport for what that quotes', async () => {
+    const token = 'aB1-'.repeat(11);
+    const refused = afterCapabilities(result(`"error":{"code":1,"message":"bad request ${token}"}`));
+    assert.deepEqual(await protocolTerminal(refused).open({ ...OPEN, wakeToken: token }), { kind: 'failed', why: 'the terminal refused the request: bad request [token]' });
+    const why = `"interface":"1.0","why":"no pane for ${token}"`;
+    const { transport } = scripted({
+      capabilities: '{"interface":"1.0","requests":["open","split","deliver"],"interfaces":["1.0"],"seesDraft":true}',
+      open: `{${why},"kind":"failed"}`,
+      split: `{${why},"kind":"failed"}`,
+      deliver: `{${why},"kind":"refused"}`,
+    });
+    const secrets: (string | undefined)[] = [];
+    const port = protocolTerminal((line, secret) => {
+      secrets.push(secret);
+      return transport(line, secret);
+    });
+    assert.deepEqual(await port.open({ ...OPEN, wakeToken: token }), { kind: 'failed', why: 'no pane for [token]' });
+    assert.deepEqual(await port.split({ ...PANE, wakeToken: token }), { kind: 'failed', why: 'no pane for [token]' });
+    assert.deepEqual(await port.deliver('p1', { token, text: 'hi' }), { kind: 'refused', why: 'no pane for [token]' });
+    assert.deepEqual(secrets, [undefined, token, token, token]);
+  });
+
   it('answers failed when the first answer never came, since no open was sent', async () => {
     const lines: string[] = [];
     const port = protocolTerminal((line) => {

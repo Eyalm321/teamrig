@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { referenceTerminal, type ReferenceOptions } from '../conformance/index.ts';
 import type { Mutex } from '../core/lock.ts';
-import type { OpenAnswer, PaneAnswer, TerminalPort } from '../plugin-api/index.ts';
+import type { OpenAnswer, PaneAnswer, PaneOpen, TerminalPort } from '../plugin-api/index.ts';
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -52,12 +52,12 @@ class Bench {
   tokenText: string | undefined;
   private ids = 0;
 
-  constructor(answers: { open?: () => Promise<OpenAnswer>; close?: () => Promise<PaneAnswer> } = {}, options: ReferenceOptions = {}) {
+  constructor(answers: { open?: (request: PaneOpen) => Promise<OpenAnswer>; close?: () => Promise<PaneAnswer> } = {}, options: ReferenceOptions = {}) {
     const { port, world } = referenceTerminal(options);
     this.world = world;
     const noted: TerminalPort = {
       ...port,
-      open: (request) => this.send('open', () => (answers.open === undefined ? port.open(request) : answers.open())),
+      open: (request) => this.send('open', () => (answers.open === undefined ? port.open(request) : answers.open(request))),
       close: (pane) => this.send(`close ${pane}`, () => (answers.close === undefined ? port.close(pane) : answers.close())),
     };
     this.hosts.set('tiles', { path: PATH, port: noted });
@@ -276,14 +276,23 @@ describe('openInHost', () => {
   });
 
   it('takes a pane id it cannot keep for no answer, and says nothing of it', async () => {
-    for (const pane of ['p\u001b[2J', 'p\n', 'p\u202e', 'x'.repeat(201)]) {
-      const bench = new Bench({ open: async () => ({ kind: 'opened', pane }) });
+    const ids: readonly ((request: PaneOpen) => string)[] = [
+      () => 'p\u001b[2J',
+      () => 'p\n',
+      () => 'p\u202e',
+      () => 'x'.repeat(201),
+      ({ wakeToken }) => wakeToken,
+      ({ wakeToken }) => `pane-${wakeToken}-1`,
+    ];
+    for (const idOf of ids) {
+      const bench = new Bench({ open: async (request) => ({ kind: 'opened', pane: idOf(request) }) });
       assert.deepEqual(await bench.open(), {
         kind: 'unanswered',
-        why: 'it answered a pane id teamrig does not keep: one is up to 200 characters, with no control character',
+        why: 'it answered a pane id teamrig does not keep: one is up to 200 characters, with no control character and without the wake token',
         again: '+10min',
       });
       assert.equal((await bench.held())?.attempt?.id, 'try-1');
+      assert.deepEqual(bench.tokens(), []);
     }
   });
 

@@ -290,8 +290,9 @@ export async function openInHost(deps: HostOpenDeps, who: HostedSession, name: s
     case 'unanswered':
       return { kind: 'unanswered', why: answer.why, again };
     case 'opened': {
-      if (!PANE_ID.test(answer.pane)) {
-        return { kind: 'unanswered', why: 'it answered a pane id teamrig does not keep: one is up to 200 characters, with no control character', again };
+      // The record and every line that names the pane show its id, so one that holds the token would show that too.
+      if (!PANE_ID.test(answer.pane) || answer.pane.includes(wakeToken)) {
+        return { kind: 'unanswered', why: 'it answered a pane id teamrig does not keep: one is up to 200 characters, with no control character and without the wake token', again };
       }
       const kept = await keepOpened(deps, who, attempt, answer.pane, wakeToken);
       // A host that gives an old id to the new pane would have the new one closed.

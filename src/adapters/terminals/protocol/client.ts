@@ -36,9 +36,10 @@ export type TransportAnswer = { readonly kind: 'answered'; readonly output: stri
 
 /**
  * How a request line reaches the outside program and its answer comes back. The pinned program run per request is
- * one; a spec's in-process server is another. It never throws: a failure is an answer.
+ * one; a spec's in-process server is another. It never throws: a failure is an answer. `secret` is the wake token the
+ * line holds, if any: a failure's why never repeats it, whatever the program printed.
  */
-export type Transport = (line: string) => Promise<TransportAnswer>;
+export type Transport = (line: string, secret?: string) => Promise<TransportAnswer>;
 
 /** What teamrig knows of a program that answered no capabilities: it serves nothing, so nothing is asked of it. */
 const NOTHING: TerminalCapabilities = { requests: [], interfaces: [], seesDraft: false };
@@ -75,11 +76,11 @@ export async function askCapabilities(transport: Transport): Promise<Known> {
  */
 export function protocolTerminal(transport: Transport): TerminalPort {
   let next = FIRST_ID;
-  const call = async (method: WireMethod, params: JsonRecord): Promise<Reply> => {
+  const call = async (method: WireMethod, params: JsonRecord, secret?: string): Promise<Reply> => {
     next += 1;
     const id = next;
-    const answer = await transport(requestLine(id, method, params));
-    return answer.kind === 'answered' ? replyOf(id, answer.output) : answer;
+    const answer = await transport(requestLine(id, method, params), secret);
+    return answer.kind === 'answered' ? replyOf(id, answer.output, secret) : answer;
   };
 
   let known: Promise<Known> | undefined;
@@ -95,8 +96,11 @@ export function protocolTerminal(transport: Transport): TerminalPort {
     return known;
   };
 
-  /** Runs `method` if the program serves it and reads its result with `read`; else unserved, failed or unanswered with why. */
-  const asked = async <Answer>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord) => Answer): Promise<Answer | Unserved | TerminalFailure | TerminalUnanswered> => {
+  /**
+   * Runs `method` if the program serves it and reads its result with `read`; else unserved, failed or unanswered with
+   * why. `secret` is the wake token in `params`, which no why repeats.
+   */
+  const asked = async <Answer>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord, secret?: string) => Answer, secret?: string): Promise<Answer | Unserved | TerminalFailure | TerminalUnanswered> => {
     const state = await knowing();
     if (state.kind !== 'known') {
       return state;
@@ -104,13 +108,13 @@ export function protocolTerminal(transport: Transport): TerminalPort {
     if (!state.capabilities.requests.includes(method)) {
       return UNSERVED;
     }
-    const reply = await call(method, params);
-    return reply.kind === 'result' ? read(reply.result) : reply;
+    const reply = await call(method, params, secret);
+    return reply.kind === 'result' ? read(reply.result, secret) : reply;
   };
 
   /** `asked` for a request that may be sent again: one that got no answer reads as failed. */
-  const served = async <Answer extends { readonly kind: string }>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord) => Answer): Promise<Answer | Unserved | TerminalFailure> => {
-    const answer = await asked<{ readonly kind: 'read'; readonly answer: Answer }>(method, params, (result) => ({ kind: 'read', answer: read(result) }));
+  const served = async <Answer extends { readonly kind: string }>(method: TerminalRequest, params: JsonRecord, read: (result: JsonRecord, secret?: string) => Answer, secret?: string): Promise<Answer | Unserved | TerminalFailure> => {
+    const answer = await asked<{ readonly kind: 'read'; readonly answer: Answer }>(method, params, (result) => ({ kind: 'read', answer: read(result, secret) }), secret);
     switch (answer.kind) {
       case 'read':
         return answer.answer;
@@ -126,13 +130,13 @@ export function protocolTerminal(transport: Transport): TerminalPort {
       const state = await knowing();
       return state.kind === 'known' ? state.capabilities : NOTHING;
     },
-    open: (request) => asked('open', openParams(request), openAnswerOf),
-    split: (request) => served('split', splitParams(request), splitAnswerOf),
+    open: (request) => asked('open', openParams(request), openAnswerOf, request.wakeToken),
+    split: (request) => served('split', splitParams(request), splitAnswerOf, request.wakeToken),
     focus: (pane) => served('focus', { pane }, (result) => paneAnswerOf('focus', result)),
     close: (pane) => served('close', { pane }, (result) => paneAnswerOf('close', result)),
     restart: (pane, resume) => served('restart', { pane, resume }, (result) => paneAnswerOf('restart', result)),
     rename: (pane, title) => served('rename', { pane, title }, (result) => paneAnswerOf('rename', result)),
-    deliver: (pane, wake) => served('deliver', deliverParams(pane, wake), deliverAnswerOf),
+    deliver: (pane, wake) => served('deliver', deliverParams(pane, wake), deliverAnswerOf, wake.token),
     isIdle: (pane) => served('isIdle', { pane }, idleAnswerOf),
     list: () => served('list', {}, listAnswerOf),
   };

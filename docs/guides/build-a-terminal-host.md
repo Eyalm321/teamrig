@@ -128,8 +128,8 @@ The pane states:
 - **Pane ids last, and are never used twice.** The id `open` answers stays the same across your host's own restart, and
   no other pane ever gets it, not after a restart or an update either: teamrig records it and sends it back on every
   later request for that pane, so a second pane of the same id could be closed in place of the first.
-- **A pane id is short, plain text**: at most 200 characters and no control characters. teamrig takes an `open` with any
-  other id as one that gave no answer.
+- **A pane id is short, plain text**: at most 200 characters, no control characters, and never the pane's `wakeToken` in
+  it. teamrig takes an `open` with any other id as one that gave no answer.
 - **Never run a pane's command again by yourself.** After your host's restart a command that still runs stays as it is,
   and one that ended is shown as ended. teamrig decides when a session starts again; a second start would leave two of
   it at work.
@@ -141,7 +141,8 @@ The pane states:
 - **One token per pane.** `open` gives the pane's `wakeToken`. Deliver only when `token` is exactly that pane's,
   else answer `refused`. The token allows a wake of that pane and nothing else. teamrig makes it, a new one for each
   pane: the base64url text of 32 random bytes or more, so 43 characters or longer. Keep it where only the user can read
-  it, and show it nowhere.
+  it, and show it nowhere, an error text included: teamrig takes the token of a request out of what it quotes of the
+  answer.
 - **Deliver teamrig's text only.** Type `text` as it came, then send it: it is teamrig's fixed message pointing the
   session at its inbox. Take no wake text from anything else.
 - **The identity bag is a label.** Show or list it as you like; teamrig never reads a session's identity or role back
