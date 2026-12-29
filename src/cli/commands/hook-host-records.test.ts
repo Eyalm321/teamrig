@@ -23,6 +23,12 @@ function run(kit: CliHarness, guards: readonly string[], stdin: string): Promise
   return kit.run(['hook', 'guards', ...guards], { stdin, userHome: HOME, env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform });
 }
 
+/** `teamrig view` of `path`, with a token in the file where it looks: on Windows it puts a path with no drive on one. */
+async function viewOf(kit: CliHarness, path: string): Promise<CliResult> {
+  await kit.files.write(resolve(path), 'wake-alpha');
+  return kit.run(['view', path], { userHome: HOME, platform: process.platform });
+}
+
 /** A kit with a second team, whose folder the guards list. */
 async function twoTeams(config: Readonly<Record<string, unknown>> = TEAM): Promise<CliHarness> {
   const kit = new CliHarness(config);
@@ -98,7 +104,7 @@ describe('the file of wake tokens', () => {
     await kit.files.write(tokens, 'wake-alpha');
     assert.equal(decisionOf(await run(kit, ['secret-guard'], fileTool('Read', { file_path: tokens }))), 'deny');
     assert.equal(decisionOf(await run(kit, ['secret-guard'], bash(`cat ${slashed(tokens)}`))), 'deny');
-    const view = await kit.run(['view', tokens], { userHome: HOME, platform: process.platform });
+    const view = await viewOf(kit, tokens);
     assert.notEqual(view.code, 0);
     assert.match(view.stdout.join('\n'), /^REFUSED teamrig secret guard: /);
     assert.doesNotMatch([...view.stdout, ...view.stderr].join('\n'), /wake-alpha/);
@@ -129,7 +135,7 @@ describe("a secret file of the kit home and its temporary copy, which the guards
       for (const stdin of [fileTool('Read', { file_path: path }), search, bash(`cat ${slashed(path)}`), bash(`cd ${slashed(KIT)} && cat ${name}`)]) {
         assert.equal(decisionOf(await run(kit, ['secret-guard'], stdin)), 'deny', stdin);
       }
-      const view = await kit.run(['view', path], { userHome: HOME, platform: process.platform });
+      const view = await viewOf(kit, path);
       assert.match(view.stdout.join('\n'), /^REFUSED teamrig secret guard: /, name);
       assert.doesNotMatch([...view.stdout, ...view.stderr].join('\n'), /wake-alpha/, name);
     }
