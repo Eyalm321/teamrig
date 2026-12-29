@@ -5,8 +5,9 @@ import type { Mutex, Sleep } from '../core/lock.ts';
 /**
  * The wake tokens of every team's sessions in outside terminal hosts, in one file of the kit home (`HOST_TOKENS`). A
  * token lets its holder type a prompt into the session's pane, so it stands apart from the record of panes: the file is
- * the user's alone, the secret guard refuses a session's read of it and the install guard its write. A token goes when
- * its pane's record ends.
+ * the user's alone, the secret guard refuses a session's read of it and the install guard its write. None is kept in a
+ * kit home that is not known to be private, as whoever can change the folder can put another file there. A token goes
+ * when its pane's record ends.
  */
 export interface HostToken {
   readonly team: string;
@@ -25,8 +26,8 @@ export interface HostTokenFile {
 }
 
 /**
- * `unreadable`: the file is there and is not one teamrig can read. `refused`: the token is not one teamrig mints.
- * `why` never holds a word of the file or the token.
+ * `unreadable`: the file is there and is not one teamrig can read. `refused`: the token is not one teamrig mints, or
+ * the file's folder is not known to be the user's alone. `why` never holds a word of the file or the token.
  */
 export type HostTokensChange = { readonly kind: 'done' } | { readonly kind: 'unreadable'; readonly why: string } | { readonly kind: 'refused'; readonly why: string };
 
@@ -79,18 +80,31 @@ export function parseHostTokens(text: string): readonly HostToken[] | undefined 
 export class HostTokens {
   private readonly file: HostTokenFile;
   private readonly lock: Mutex;
+  private readonly folderProblem: () => Promise<string | undefined>;
 
-  constructor(file: HostTokenFile, lock: Mutex) {
+  /** `folderProblem` says why the file's folder is not known to be the user's alone; undefined when it is. */
+  constructor(file: HostTokenFile, lock: Mutex, folderProblem: () => Promise<string | undefined>) {
     this.file = file;
     this.lock = lock;
+    this.folderProblem = folderProblem;
   }
 
-  /** Keeps the token of a session's pane, in place of the one an earlier pane of the session had. */
+  /**
+   * Keeps the token of a session's pane, in place of the one an earlier pane of the session had. In a folder that is
+   * not known to be private the earlier one goes all the same, as its pane is replaced, and the new one is not written.
+   */
   async put(entry: HostToken): Promise<HostTokensChange> {
     if (!MINTED.test(entry.token)) {
       return { kind: 'refused', why: 'it is not a random one of 32 bytes or more' };
     }
-    return this.change((tokens) => [...tokens.filter(({ team, session }) => team !== entry.team || session !== entry.session), entry]);
+    const others = (tokens: readonly HostToken[]): readonly HostToken[] => tokens.filter(({ team, session }) => team !== entry.team || session !== entry.session);
+    // Judged before the lock, which every team shares: on Windows it starts PowerShell.
+    const problem = await this.folderProblem();
+    if (problem !== undefined) {
+      await this.change(others);
+      return { kind: 'refused', why: problem };
+    }
+    return this.change((tokens) => [...others(tokens), entry]);
   }
 
   /** Removes the token of a pane whose record ended; the one of a newer pane of the session stays. */

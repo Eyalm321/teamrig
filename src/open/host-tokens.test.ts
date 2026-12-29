@@ -14,6 +14,9 @@ const OTHER_TEAM: HostToken = { ...ALPHA, team: 'site', token: mintWakeToken() }
 
 const FREE: Mutex = { run: (task) => task() };
 
+/** The judge of a folder that is the user's alone. */
+const PRIVATE = async (): Promise<undefined> => undefined;
+
 /** The token file held in memory; `text` is what it holds. */
 class HeldFile implements HostTokenFile {
   text: string | undefined;
@@ -40,7 +43,7 @@ class HeldFile implements HostTokenFile {
 describe('HostTokens', () => {
   it("keeps one token for each session of every team, the latest pane's", async () => {
     const file = new HeldFile();
-    const tokens = new HostTokens(file, FREE);
+    const tokens = new HostTokens(file, FREE, PRIVATE);
     assert.deepEqual(await tokens.put(ALPHA), { kind: 'done' });
     await tokens.put(OTHER_TEAM);
     const next = { ...ALPHA, pane: 'p-8', token: mintWakeToken() };
@@ -52,14 +55,14 @@ describe('HostTokens', () => {
     const minted = mintWakeToken();
     for (const token of ['', minted.slice(0, 42), 'wake-the-pane-of-the-session-named-alpha-in-its-host', `${minted}\n`, `${minted} x`]) {
       const file = new HeldFile();
-      assert.deepEqual(await new HostTokens(file, FREE).put({ ...ALPHA, token }), { kind: 'refused', why: 'it is not a random one of 32 bytes or more' });
+      assert.deepEqual(await new HostTokens(file, FREE, PRIVATE).put({ ...ALPHA, token }), { kind: 'refused', why: 'it is not a random one of 32 bytes or more' });
       assert.equal(file.text, undefined);
     }
   });
 
   it("drops the token of the pane that ended, never a newer pane's, another host's or another team's", async () => {
     const file = new HeldFile();
-    const tokens = new HostTokens(file, FREE);
+    const tokens = new HostTokens(file, FREE, PRIVATE);
     await tokens.put(ALPHA);
     await tokens.put(OTHER_TEAM);
     const writes = file.writes;
@@ -74,7 +77,7 @@ describe('HostTokens', () => {
   it('leaves a file it cannot read as it is, and says so without a word of what it holds', async () => {
     for (const text of ['wake-secret', '[]', '{"version":2,"tokens":[]}', '{"version":1}', JSON.stringify({ version: 1, tokens: [{ ...ALPHA, token: '' }] }), JSON.stringify({ version: 1, tokens: ['wake-secret'] })]) {
       const file = new HeldFile(text);
-      const tokens = new HostTokens(file, FREE);
+      const tokens = new HostTokens(file, FREE, PRIVATE);
       const unreadable = { kind: 'unreadable', why: "teamrig's file of wake tokens is not one it can read" };
       assert.deepEqual(await tokens.put(ALPHA), unreadable, text);
       assert.deepEqual(await tokens.drop(ALPHA), unreadable, text);
@@ -84,8 +87,38 @@ describe('HostTokens', () => {
 
   it('writes nothing while another process holds the lock', async () => {
     const file = new HeldFile();
-    await assert.rejects(new HostTokens(file, new BusyMutex()).put(ALPHA), /is held by another process/);
+    await assert.rejects(new HostTokens(file, new BusyMutex(), PRIVATE).put(ALPHA), /is held by another process/);
     assert.equal(file.text, undefined);
+  });
+
+  it("keeps no token in a folder that is not the user's alone, and drops the one of the session's earlier pane", async () => {
+    const file = new HeldFile();
+    await new HostTokens(file, FREE, PRIVATE).put(ALPHA);
+    await new HostTokens(file, FREE, PRIVATE).put(OTHER_TEAM);
+    const shared = new HostTokens(file, FREE, async () => 'others can read its folder');
+    const refused = { kind: 'refused', why: 'others can read its folder' };
+    assert.deepEqual(await shared.put({ ...ALPHA, pane: 'p-8', token: mintWakeToken() }), refused);
+    assert.deepEqual(file.held(), [OTHER_TEAM]);
+    const none = new HeldFile();
+    assert.deepEqual(await new HostTokens(none, FREE, async () => 'others can read its folder').put(ALPHA), refused);
+    assert.equal(none.text, undefined);
+    const broken = new HeldFile('wake-secret');
+    assert.deepEqual(await new HostTokens(broken, FREE, async () => 'others can read its folder').put(ALPHA), refused);
+    assert.equal(broken.text, 'wake-secret');
+  });
+
+  it('judges the folder before it takes the lock, and only to keep a token', async () => {
+    const steps: string[] = [];
+    const lock: Mutex = {
+      run: (task) => {
+        steps.push('lock');
+        return task();
+      },
+    };
+    const tokens = new HostTokens(new HeldFile(), lock, async () => void steps.push('folder'));
+    await tokens.put(ALPHA);
+    await tokens.drop(ALPHA);
+    assert.deepEqual(steps, ['folder', 'lock', 'lock']);
   });
 });
 
@@ -100,8 +133,8 @@ describe('nodeHostTokenFile', () => {
     const path = join(folder, 'tokens.json');
     const file = nodeHostTokenFile(path, nodeFiles(realSleep), realSleep);
     assert.equal(await file.read(), undefined);
-    await new HostTokens(file, FREE).put(ALPHA);
-    await new HostTokens(file, FREE).put(OTHER_TEAM);
+    await new HostTokens(file, FREE, PRIVATE).put(ALPHA);
+    await new HostTokens(file, FREE, PRIVATE).put(OTHER_TEAM);
     assert.deepEqual(parseHostTokens((await file.read()) ?? ''), [ALPHA, OTHER_TEAM]);
     assert.deepEqual(await readdir(folder), ['tokens.json']);
     if (process.platform !== 'win32') {

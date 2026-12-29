@@ -203,7 +203,7 @@ export interface CliRuntime {
   readonly installMark: InstallMark;
   /** The kit home's files as the kit launcher reads them, so a locked install change seeds its speed cache (kit/speed-cache-seed.ts). */
   readonly launcherFiles: LauncherFiles;
-  /** Whether a folder is the user's alone, judged at its target (T7185, F2): serve records nothing in a kit home others can read. */
+  /** Whether a folder is the user's alone, judged at its target (T7185, F2): serve records nothing in a kit home others can read, and an open keeps no wake token there. */
   readonly folderPrivacy: FolderPrivacy;
   /** The working tree `teamrig queue --pre-push` checks: clean or changed, and HEAD's tree. */
   readonly trees: TreeState;

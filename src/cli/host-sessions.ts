@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { terminalHostsDir } from '../composition/terminal-host-pins.ts';
 import { sessionTerminalOf } from '../config/launch.ts';
 import type { KitConfig, TerminalChoice } from '../config/types.ts';
+import { privacyProblem, type FolderPrivacyVerdict } from '../core/folder-privacy.ts';
 import { HOST_TOKENS, HOST_TOKENS_LOCK, type TeamPaths } from '../core/home.ts';
 import { plainLine } from '../core/printable.ts';
 import type { HostOpenDeps } from '../open/host-open.ts';
@@ -13,12 +14,23 @@ import { teamZone } from './kit.ts';
 import { hostPinOf } from './open-host-check.ts';
 import type { CliRuntime } from './runtime.ts';
 
+/** Why a kit home keeps no wake token, with the lines that make an open one private; undefined for a private one. */
+function kitHomeProblem(verdict: FolderPrivacyVerdict): string | undefined {
+  if (verdict.kind === 'private') {
+    return undefined;
+  }
+  const problem = privacyProblem(verdict);
+  return verdict.kind === 'open' ? `${problem}; to make it private: ${verdict.fix.join(' && ')}` : problem;
+}
+
 /** What an open, a focus or a close of a team's session in an outside terminal host works with, on the runtime's ports. */
 export function hostOpenDepsOf(runtime: CliRuntime, paths: Pick<TeamPaths, 'kitHome' | 'team' | 'hostPanes' | 'hostPanesLock'>, config: Pick<KitConfig, 'terminalHosts' | 'timeZone'>): HostOpenDeps {
   const zone = teamZone(config, runtime);
   return {
     panes: hostPanesOf(runtime, paths),
-    tokens: new HostTokens(runtime.hostTokenFile(join(paths.kitHome, HOST_TOKENS)), fileLockOf(runtime, join(paths.kitHome, HOST_TOKENS_LOCK), HOST_RECORD_TIMINGS)),
+    tokens: new HostTokens(runtime.hostTokenFile(join(paths.kitHome, HOST_TOKENS)), fileLockOf(runtime, join(paths.kitHome, HOST_TOKENS_LOCK), HOST_RECORD_TIMINGS), async () =>
+      kitHomeProblem(await runtime.folderPrivacy.judge(paths.kitHome)),
+    ),
     clock: runtime.clock,
     newId: () => runtime.newId(),
     listProcesses: () => runtime.sessionProcesses.list(),

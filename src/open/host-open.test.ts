@@ -63,7 +63,7 @@ class Bench {
     this.hosts.set('tiles', { path: PATH, port: noted });
     this.deps = {
       panes: new HostPanes(RECORD, this.files, this.lock),
-      tokens: new HostTokens({ read: async () => this.tokenText, writePrivate: async (text) => void (this.tokenText = text) }, new InlineMutex()),
+      tokens: new HostTokens({ read: async () => this.tokenText, writePrivate: async (text) => void (this.tokenText = text) }, new InlineMutex(), async () => undefined),
       clock: this.clock,
       newId: () => `try-${(this.ids += 1)}`,
       listProcesses: async () => {

@@ -9,6 +9,7 @@ import { parseHostTokens } from '../open/host-tokens.ts';
 import type { OpenAnswer, TerminalPort } from '../plugin-api/index.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HEAD, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { FakeFolderPrivacy } from '../testing/fake-folder-privacy.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { FakeTerminalHosts } from '../testing/fake-terminal-hosts.ts';
@@ -26,6 +27,7 @@ class HostedTeam {
   readonly world;
   readonly processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
   readonly running = new FakeSessionProcesses();
+  readonly privacy = new FakeFolderPrivacy();
 
   constructor(config: JsonRecord = HOSTED, answers: Partial<TerminalPort> = {}) {
     this.kit = new CliHarness(config);
@@ -35,7 +37,14 @@ class HostedTeam {
   }
 
   run(...args: readonly string[]): Promise<CliResult> {
-    return this.kit.run([...args], { probe: new FakePathProbe({ folders: [APP] }), processes: this.processes, platform: 'win32', terminalHosts: this.hosts, sessionProcesses: this.running });
+    return this.kit.run([...args], {
+      probe: new FakePathProbe({ folders: [APP] }),
+      processes: this.processes,
+      platform: 'win32',
+      terminalHosts: this.hosts,
+      sessionProcesses: this.running,
+      folderPrivacy: this.privacy,
+    });
   }
 
   open(...extra: readonly string[]): Promise<CliResult> {
@@ -71,6 +80,23 @@ describe('teamrig open in an outside terminal host', () => {
     assert.deepEqual([pane?.title, pane?.folder, pane?.argv.slice(2, 6)], ['[app] alpha', APP, ['launch', 'alpha', '--team', 'app']]);
     assert.deepEqual([isRecord(team.held()?.['pane']), team.tokens(), team.processes.started], [true, ['pane-1'], []]);
     assert.deepEqual(await team.holds(), ['id-1.json'], 'its room is held while it loads');
+  });
+
+  it('opens and records the pane, but keeps no wake token in a kit home that is not known to be private, and says so', async () => {
+    const open = new HostedTeam();
+    open.privacy.verdicts.set(KIT, { kind: 'open', path: KIT, who: ['BUILTIN\\Users'], fix: ['fix-step-1', 'fix-step-2'] });
+    const unknown = new HostedTeam();
+    unknown.privacy.verdicts.set(KIT, { kind: 'unknown', path: KIT, why: 'its access list did not read' });
+    for (const [team, why] of [
+      [open, `${KIT} can be read by more than your account (BUILTIN\\Users); to make it private: fix-step-1 && fix-step-2`],
+      [unknown, `teamrig could not tell who can read ${KIT}: its access list did not read`],
+    ] as const) {
+      const result = await team.open();
+      assert.equal(result.code, EXIT.ok);
+      const line = result.stdout[0] ?? '';
+      assert.ok(line.startsWith('OPENED ') && line.endsWith(`; its wake token was not kept: ${why}`), line);
+      assert.deepEqual([isRecord(team.held()?.['pane']), team.kit.files.get(join(KIT, HOST_TOKENS))], [true, undefined]);
+    }
   });
 
   it('logs a closed session as reopened, as any other terminal does', async () => {
